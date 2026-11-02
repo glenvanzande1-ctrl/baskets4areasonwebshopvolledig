@@ -16,3 +16,11 @@ De homepage-hero gebruikt nu een vaste sfeervolle afbeelding (`public/storefront
 
 ## Fase 16.3 — Security
 Supabase RLS + database grants zijn nu vastgelegd in `prisma/migrations/20261027213000_phase16_3_security_rls/migration.sql`. Zie `PHASE16.3.md`.
+
+
+## Fase 16.4
+Na een geslaagde fysieke kassaverkoop opent de 80 mm kassabon automatisch de printactie voor de aangesloten Epson-printer. Historiekbonnen printen alleen handmatig.
+
+
+## Fase 16.5
+De fysieke kassa heeft nu een testbonknop. Echte en testbonnen bevatten het Baskets4areason-logo bovenaan.

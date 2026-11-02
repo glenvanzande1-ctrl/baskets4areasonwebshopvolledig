@@ -352,3 +352,35 @@ button, input, select, textarea { max-width: 100%; }
 /* Fase 16.1 — voorraadmodus + logo contrast */
 .variant-flags{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-top:10px}.inventory-toggle{padding:8px 12px;border-radius:9px;background:#f7f3ed;border:1px solid #e6d9ca}.unlimited-stock-panel{margin:22px 0;padding:22px;border-radius:14px;background:#f7f4ee;border:1px solid #e5d9ca}.unlimited-stock-panel h2{margin:10px 0 6px}.shop-header .shop-brand{overflow:hidden}
 @media(max-width:780px){.shop-brand{width:auto;min-width:190px;min-height:62px;padding:5px 10px}.shop-brand img{width:180px;height:52px}}
+
+
+/* PHASE 16.4 — Epson TM-T20IV receipt printing */
+@page {
+  size: 80mm auto;
+  margin: 0;
+}
+@media print {
+  html, body {
+    width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .receipt-page {
+    width: 80mm !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .receipt {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 5mm 4mm !important;
+    box-sizing: border-box !important;
+  }
+}
+
+
+/* PHASE 16.5 — Epson test receipt + receipt logo */
+.receipt-header{display:grid;justify-items:center;gap:3px}.receipt-logo{display:block;width:56mm;max-width:100%;height:auto;margin:0 auto 4px;object-fit:contain;filter:grayscale(1) contrast(1.35)}
+@media print{.receipt-logo{width:54mm!important;max-height:24mm!important;object-fit:contain!important;filter:grayscale(1) contrast(1.5)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}

@@ -113,7 +113,7 @@ export default function PosRegister() {
       if (!response.ok) throw new Error(data.error || "Verkoop opslaan mislukt.");
       setCart([]);
       setCashReceived("");
-      window.location.href = `/pos/receipt/${data.saleNumber}`;
+      window.location.href = `/pos/receipt/${data.saleNumber}?print=1`;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
       setBusy(false);
