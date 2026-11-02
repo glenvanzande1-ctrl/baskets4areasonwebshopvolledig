@@ -24,3 +24,7 @@ Na een geslaagde fysieke kassaverkoop opent de 80 mm kassabon automatisch de pri
 
 ## Fase 16.5
 De fysieke kassa heeft nu een testbonknop. Echte en testbonnen bevatten het Baskets4areason-logo bovenaan.
+
+
+## Fase 16.6
+Nieuw zwart-wit Baskets4areason-logo voor echte kassabonnen en testbonnen.

@@ -382,5 +382,5 @@ button, input, select, textarea { max-width: 100%; }
 
 
 /* PHASE 16.5 — Epson test receipt + receipt logo */
-.receipt-header{display:grid;justify-items:center;gap:3px}.receipt-logo{display:block;width:56mm;max-width:100%;height:auto;margin:0 auto 4px;object-fit:contain;filter:grayscale(1) contrast(1.35)}
-@media print{.receipt-logo{width:54mm!important;max-height:24mm!important;object-fit:contain!important;filter:grayscale(1) contrast(1.5)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.receipt-header{display:grid;justify-items:center;gap:3px}.receipt-logo{display:block;width:62mm;max-width:100%;height:auto;margin:0 auto 5px;object-fit:contain;filter:grayscale(1) contrast(1.45)}
+@media print{.receipt-logo{width:62mm!important;max-height:30mm!important;object-fit:contain!important;filter:grayscale(1) contrast(1.6)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}

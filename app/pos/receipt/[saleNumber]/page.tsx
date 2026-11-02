@@ -19,7 +19,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ saleNu
       <div className="receipt-actions no-print"><a className="btn secondary" href="/pos">Nieuwe verkoop</a><PrintReceiptButton /></div>
       <article className="receipt">
         <div className="receipt-center receipt-header">
-          <img className="receipt-logo" src="/baskets4areason-logo.png" alt="Baskets4areason" />
+          <img className="receipt-logo" src="/baskets4areason-receipt-logo.png" alt="Baskets4areason" />
           <strong className="receipt-brand">BASKETS4AREASON</strong>
           <div>Zandberg 10 · 9240 Zele</div>
         </div>
