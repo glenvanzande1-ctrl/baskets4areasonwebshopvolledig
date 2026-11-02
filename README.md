@@ -28,3 +28,7 @@ De fysieke kassa heeft nu een testbonknop. Echte en testbonnen bevatten het Bask
 
 ## Fase 16.6
 Nieuw zwart-wit Baskets4areason-logo voor echte kassabonnen en testbonnen.
+
+
+## Fase 16.7
+Scanner verwerkt barcodes automatisch zonder Enter en categorieën hebben nu bulkbeheer voor onbeperkt veel producten. Geen database-migratie nodig.

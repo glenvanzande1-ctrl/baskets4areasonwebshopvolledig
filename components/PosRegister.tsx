@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type SearchResult = {
   id: string;
@@ -29,6 +29,40 @@ export default function PosRegister() {
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD">("CARD");
   const [cashReceived, setCashReceived] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const autoScanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoScan = useRef("");
+
+  // Barcode scanners type the complete code very quickly. Once typing stops briefly,
+  // process barcode-like input automatically so no Enter key is required.
+  useEffect(() => {
+    if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
+    const candidate = query.trim();
+    if (!candidate || candidate === lastAutoScan.current) return;
+
+    const looksLikeBarcode = /^[A-Za-z0-9._-]{6,32}$/.test(candidate);
+    if (!looksLikeBarcode) return;
+
+    autoScanTimer.current = setTimeout(async () => {
+      lastAutoScan.current = candidate;
+      try {
+        const response = await fetch(`/api/pos/search?q=${encodeURIComponent(candidate)}`);
+        const data = await response.json();
+        if (!response.ok) {
+          setError(data.error || "Scannen mislukt.");
+          return;
+        }
+        const rows = (data.results || []) as SearchResult[];
+        const exact = data.exact ? rows.find((r) => r.id === data.exact) : null;
+        if (exact) addItem(exact);
+      } catch {
+        setError("Barcode kon niet automatisch verwerkt worden.");
+      }
+    }, 140);
+
+    return () => {
+      if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
+    };
+  }, [query]);
 
   const total = useMemo(() => cart.reduce((sum, item) => sum + item.price * item.quantity, 0), [cart]);
   const taxRows = useMemo(() => {
@@ -58,6 +92,7 @@ export default function PosRegister() {
       if (existing) return current.map((line) => line.id === item.id ? { ...line, quantity: nextQty } : line);
       return [...current, { ...item, quantity: 1 }];
     });
+    lastAutoScan.current = "";
     setQuery("");
     setResults([]);
     focusScanner();
