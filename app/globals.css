@@ -393,3 +393,55 @@ button, input, select, textarea { max-width: 100%; }
 @media(max-width:600px){.pos-quick-modal{padding:18px;border-radius:16px}.pos-quick-grid{grid-template-columns:1fr}.pos-quick-actions{flex-direction:column-reverse}.pos-quick-actions .btn{width:100%}}
 
 .pos-quick-note{margin:0;padding:11px 13px;border-radius:10px;background:#f6f0e8;color:#655c53;font-size:.82rem;line-height:1.45}
+
+/* Phase 16.9 - POS refresh */
+.pos-shell{padding:24px}.pos-panel--kassa{max-width:1440px;padding:26px;background:linear-gradient(180deg,#fffdfa 0%,#fff 100%);border:1px solid #e6ddd2;box-shadow:0 18px 45px rgba(0,0,0,.05)}
+.pos-brandbar{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(320px,.7fr);gap:20px;align-items:stretch;margin-bottom:20px}
+.pos-brandbox{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center;padding:20px;border:1px solid #e8dfd4;border-radius:22px;background:linear-gradient(135deg,#171717 0%,#2d2a26 100%);color:#fff}
+.pos-logo-wrap{display:grid;place-items:center;width:220px;max-width:100%;padding:14px 18px;border-radius:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+.pos-logo-image{width:100%;height:auto;object-fit:contain}
+.pos-brandbox .eyebrow{color:#d7b17b}.pos-brandbox h1{margin:6px 0 8px;font-size:clamp(2rem,4vw,3rem)}.pos-brandbox .muted{color:#e9ddd0}
+.pos-summary-grid{display:grid;grid-template-columns:1fr;gap:14px}
+.pos-summary-card{display:grid;gap:8px;padding:18px;border-radius:18px;border:1px solid #e7ddd1;background:#fffdfa}
+.pos-summary-card span{font-size:.84rem;text-transform:uppercase;letter-spacing:.08em;color:#856335;font-weight:800}
+.pos-summary-card strong{font-size:1.35rem}
+.pos-toolbar{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:22px}
+.pos-register--revamp{grid-template-columns:minmax(0,1.25fr) minmax(360px,.75fr);gap:24px}
+.pos-workspace-card,.pos-cart--card,.pos-checkout-card,.pos-side-card{background:#fff;border:1px solid #e7ddd1;border-radius:22px;padding:20px}
+.pos-search-header{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:16px}
+.pos-search-header h2{margin:5px 0 6px}
+.pos-searchbar--hero{align-items:stretch}.pos-searchbar--hero .scan{min-height:58px;font-size:1.05rem;border-radius:14px}.pos-searchbar--hero .btn{min-width:140px}
+.pos-shortcuts-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.pos-shortcut-tile{display:grid;gap:6px;text-align:left;border:1px solid #e1d7cb;border-radius:16px;background:#fffdfa;padding:14px 16px;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.pos-shortcut-tile:hover{transform:translateY(-1px);border-color:#c39252;box-shadow:0 10px 24px rgba(0,0,0,.06)}
+.pos-shortcut-tile strong{font-size:1rem}.pos-shortcut-tile span{font-size:.88rem;color:#6f6a63}
+.pos-results--cards{margin-top:18px}.pos-result{border-radius:16px}
+.pos-cart--card{margin-top:18px}
+.pos-checkout--revamp{display:grid;gap:18px;align-self:start;position:sticky;top:20px;border:0;background:none;padding:0}
+.pos-side-card h3{margin:0}.pos-side-card .muted{margin:6px 0 14px}
+.pos-amount-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pos-amount-grid--compact{margin:4px 0 2px}
+.pos-amount-chip{border:1px solid #d9cfbf;border-radius:14px;background:#fff;padding:14px 12px;font-weight:800;cursor:pointer;transition:all .15s ease}
+.pos-amount-chip:hover{border-color:#c39252;background:#fff7ed}
+.pos-quick-grid--triple{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+@media(max-width:1100px){
+  .pos-brandbar{grid-template-columns:1fr}
+  .pos-register--revamp{grid-template-columns:1fr}
+  .pos-checkout--revamp{position:static}
+}
+
+@media(max-width:760px){
+  .pos-shell{padding:12px}
+  .pos-panel--kassa{padding:16px;border-radius:16px}
+  .pos-brandbox{grid-template-columns:1fr;padding:16px}
+  .pos-logo-wrap{width:100%;max-width:260px}
+  .pos-toolbar{display:grid;grid-template-columns:1fr 1fr}
+  .pos-search-header{flex-direction:column}
+  .pos-shortcuts-row{grid-template-columns:1fr}
+  .pos-amount-grid,.pos-quick-grid--triple{grid-template-columns:1fr 1fr}
+}
+
+@media(max-width:540px){
+  .pos-toolbar{grid-template-columns:1fr}
+  .pos-amount-grid,.pos-quick-grid--triple{grid-template-columns:1fr}
+}
