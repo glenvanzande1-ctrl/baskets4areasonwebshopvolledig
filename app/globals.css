@@ -384,3 +384,12 @@ button, input, select, textarea { max-width: 100%; }
 /* PHASE 16.5 — Epson test receipt + receipt logo */
 .receipt-header{display:grid;justify-items:center;gap:3px}.receipt-logo{display:block;width:62mm;max-width:100%;height:auto;margin:0 auto 5px;object-fit:contain;filter:grayscale(1) contrast(1.45)}
 @media print{.receipt-logo{width:62mm!important;max-height:30mm!important;object-fit:contain!important;filter:grayscale(1) contrast(1.6)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+
+/* Phase 16.8 — quick product from POS */
+.pos-quick-overlay{position:fixed;inset:0;z-index:1000;background:rgba(20,17,14,.58);display:grid;place-items:center;padding:18px;backdrop-filter:blur(3px)}
+.pos-quick-modal{width:min(620px,100%);max-height:92vh;overflow:auto;background:#fffdfa;border:1px solid #ded4c7;border-radius:20px;box-shadow:0 28px 80px rgba(0,0,0,.28);padding:24px;display:grid;gap:17px}
+.pos-quick-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;border-bottom:1px solid #eee5da;padding-bottom:15px}.pos-quick-head h2{margin:4px 0 7px}.pos-quick-head code{display:inline-block;background:#f3ede5;border-radius:8px;padding:5px 9px;font-size:.88rem}.pos-quick-close{border:0;background:#f0e9e0;width:38px;height:38px;border-radius:50%;font-size:1.55rem;line-height:1;cursor:pointer}.pos-quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pos-quick-modal label{display:grid;gap:7px;font-weight:700}.pos-quick-check{grid-template-columns:auto 1fr!important;align-items:start!important;padding:13px 14px;border:1px solid #e2d8cc;border-radius:12px;background:#fff}.pos-quick-check input{margin-top:4px;transform:scale(1.15)}.pos-quick-check span{display:grid;gap:3px}.pos-quick-check small{font-weight:400;color:#6f6a63}.pos-quick-actions{display:flex;justify-content:flex-end;gap:10px;padding-top:3px}
+@media(max-width:600px){.pos-quick-modal{padding:18px;border-radius:16px}.pos-quick-grid{grid-template-columns:1fr}.pos-quick-actions{flex-direction:column-reverse}.pos-quick-actions .btn{width:100%}}
+
+.pos-quick-note{margin:0;padding:11px 13px;border-radius:10px;background:#f6f0e8;color:#655c53;font-size:.82rem;line-height:1.45}

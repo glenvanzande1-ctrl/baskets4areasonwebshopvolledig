@@ -32,3 +32,7 @@ Nieuw zwart-wit Baskets4areason-logo voor echte kassabonnen en testbonnen.
 
 ## Fase 16.7
 Scanner verwerkt barcodes automatisch zonder Enter en categorieën hebben nu bulkbeheer voor onbeperkt veel producten. Geen database-migratie nodig.
+
+
+## Fase 16.8
+Onbekende gescande barcodes kunnen nu rechtstreeks vanuit de kassa als snel product worden aangemaakt en onmiddellijk aan de verkoop worden toegevoegd.

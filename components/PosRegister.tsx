@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 type SearchResult = {
   id: string;
@@ -15,6 +15,8 @@ type SearchResult = {
 };
 
 type CartLine = SearchResult & { quantity: number };
+type QuickTax = { id: string; name: string; percentage: number };
+type QuickCategory = { id: string; name: string };
 
 function euro(value: number) {
   return new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(value);
@@ -31,6 +33,15 @@ export default function PosRegister() {
   const inputRef = useRef<HTMLInputElement>(null);
   const autoScanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAutoScan = useRef("");
+  const [quickBarcode, setQuickBarcode] = useState<string | null>(null);
+  const [quickName, setQuickName] = useState("");
+  const [quickPrice, setQuickPrice] = useState("");
+  const [quickTaxRateId, setQuickTaxRateId] = useState("");
+  const [quickCategoryId, setQuickCategoryId] = useState("");
+  const [quickTaxRates, setQuickTaxRates] = useState<QuickTax[]>([]);
+  const [quickCategories, setQuickCategories] = useState<QuickCategory[]>([]);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickLoading, setQuickLoading] = useState(false);
 
   // Barcode scanners type the complete code very quickly. Once typing stops briefly,
   // process barcode-like input automatically so no Enter key is required.
@@ -39,7 +50,7 @@ export default function PosRegister() {
     const candidate = query.trim();
     if (!candidate || candidate === lastAutoScan.current) return;
 
-    const looksLikeBarcode = /^[A-Za-z0-9._-]{6,32}$/.test(candidate);
+    const looksLikeBarcode = /^\d{6,32}$/.test(candidate);
     if (!looksLikeBarcode) return;
 
     autoScanTimer.current = setTimeout(async () => {
@@ -53,7 +64,11 @@ export default function PosRegister() {
         }
         const rows = (data.results || []) as SearchResult[];
         const exact = data.exact ? rows.find((r) => r.id === data.exact) : null;
-        if (exact) addItem(exact);
+        if (exact) {
+          addItem(exact);
+        } else {
+          await openQuickProduct(candidate);
+        }
       } catch {
         setError("Barcode kon niet automatisch verwerkt worden.");
       }
@@ -63,6 +78,74 @@ export default function PosRegister() {
       if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     };
   }, [query]);
+
+  async function openQuickProduct(barcode: string) {
+    setQuickBarcode(barcode);
+    setQuickName("");
+    setQuickPrice("");
+    setQuickCategoryId("");
+    setResults([]);
+    setError("");
+    setQuickLoading(true);
+    try {
+      const response = await fetch("/api/pos/quick-product", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Productgegevens laden mislukt.");
+      setQuickTaxRates(data.taxRates || []);
+      setQuickCategories(data.categories || []);
+      setQuickTaxRateId((data.taxRates || []).find((t: QuickTax) => t.percentage === 21)?.id || data.taxRates?.[0]?.id || "");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Productgegevens laden mislukt.");
+      setQuickBarcode(null);
+      focusScanner();
+    } finally {
+      setQuickLoading(false);
+    }
+  }
+
+  function closeQuickProduct() {
+    setQuickBarcode(null);
+    setQuickName("");
+    setQuickPrice("");
+    setQuickCategoryId("");
+    setQuery("");
+    lastAutoScan.current = "";
+    focusScanner();
+  }
+
+  async function saveQuickProduct(e: FormEvent) {
+    e.preventDefault();
+    if (!quickBarcode || !quickTaxRateId) return;
+    setQuickBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/pos/quick-product", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          barcode: quickBarcode,
+          name: quickName,
+          price: quickPrice,
+          taxRateId: quickTaxRateId,
+          categoryId: quickCategoryId || null,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Product aanmaken mislukt.");
+      const item = data.item as SearchResult;
+      setQuickBarcode(null);
+      setQuickName("");
+      setQuickPrice("");
+      setQuickCategoryId("");
+      setQuery("");
+      lastAutoScan.current = "";
+      addItem(item);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Product aanmaken mislukt.");
+    } finally {
+      setQuickBusy(false);
+    }
+  }
 
   const total = useMemo(() => cart.reduce((sum, item) => sum + item.price * item.quantity, 0), [cart]);
   const taxRows = useMemo(() => {
@@ -224,6 +307,54 @@ export default function PosRegister() {
         </button>
         <button className="btn secondary pos-clear" type="button" disabled={!cart.length || busy} onClick={() => { setCart([]); setError(""); setCashReceived(""); focusScanner(); }}>Winkelmand wissen</button>
       </aside>
+
+      {quickBarcode && (
+        <div className="pos-quick-overlay" role="dialog" aria-modal="true" aria-labelledby="quick-product-title">
+          <form className="pos-quick-modal" onSubmit={saveQuickProduct}>
+            <div className="pos-quick-head">
+              <div>
+                <span className="eyebrow">Onbekende barcode</span>
+                <h2 id="quick-product-title">Snel product toevoegen</h2>
+                <code>{quickBarcode}</code>
+              </div>
+              <button className="pos-quick-close" type="button" onClick={closeQuickProduct} aria-label="Sluiten">×</button>
+            </div>
+
+            {quickLoading ? <p className="muted">Gegevens laden…</p> : <>
+              <label>Productnaam
+                <input className="input" value={quickName} onChange={(e) => setQuickName(e.target.value)} placeholder="Bijv. Valentino pralines 250 g" minLength={2} required autoFocus />
+              </label>
+
+              <div className="pos-quick-grid">
+                <label>Prijs incl. BTW
+                  <input className="input" value={quickPrice} onChange={(e) => setQuickPrice(e.target.value)} inputMode="decimal" placeholder="12,95" required />
+                </label>
+                <label>BTW
+                  <select className="input" value={quickTaxRateId} onChange={(e) => setQuickTaxRateId(e.target.value)} required>
+                    <option value="">Kies BTW</option>
+                    {quickTaxRates.map((t) => <option key={t.id} value={t.id}>{t.percentage}% · {t.name}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              <label>Categorie <span className="muted">(optioneel)</span>
+                <select className="input" value={quickCategoryId} onChange={(e) => setQuickCategoryId(e.target.value)}>
+                  <option value="">Geen categorie</option>
+                  {quickCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <p className="muted pos-quick-note">Dit snelle kassaproduct wordt standaard met onbeperkte voorraad aangemaakt. Je kunt later via Productbeheer voorraadtracking inschakelen.</p>
+
+              {error && <p className="error">{error}</p>}
+
+              <div className="pos-quick-actions">
+                <button className="btn secondary" type="button" onClick={closeQuickProduct} disabled={quickBusy}>Annuleren</button>
+                <button className="btn" type="submit" disabled={quickBusy || !quickName.trim() || !quickPrice.trim() || !quickTaxRateId}>{quickBusy ? "Opslaan…" : "Opslaan + toevoegen"}</button>
+              </div>
+            </>}
+          </form>
+        </div>
+      )}
     </div>
   );
 }
