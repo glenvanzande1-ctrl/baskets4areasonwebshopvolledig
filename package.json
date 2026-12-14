@@ -14,18 +14,19 @@
     "db:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test:pos": "node --import tsx --test scripts/pos-amounts.test.ts scripts/pos-sale.test.ts"
+    "test:pos": "node --import tsx --test scripts/pos-amounts.test.ts scripts/pos-sale.test.ts",
+    "test:gift": "node --import tsx --test scripts/gift-cards.test.ts scripts/gift-payment.test.ts scripts/gift-order.test.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
+    "@supabase/supabase-js": "2.57.4",
     "bcryptjs": "3.0.3",
     "jose": "6.1.0",
-    "next": "16.4.0",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "zod": "4.1.12",
-    "@supabase/supabase-js": "2.57.4",
-    "sharp": "0.34.4"
+    "sharp": "0.35.6",
+    "zod": "4.1.12"
   },
   "devDependencies": {
     "@types/node": "24.10.0",

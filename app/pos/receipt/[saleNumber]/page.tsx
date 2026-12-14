@@ -30,7 +30,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ saleNu
         <div className="receipt-rule" />
         <div className="receipt-total"><span>TOTAAL</span><strong>{euro(sale.total)}</strong></div>
         {[...taxes.entries()].sort((a,b)=>a[0]-b[0]).map(([rate, amount]) => <div className="receipt-meta" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
-        <div className="receipt-meta"><span>Betaald</span><span>{sale.paymentMethod === "CASH" ? "Cash" : "Kaart"}</span></div>
+        {sale.giftPaidCents>0&&<div className="receipt-meta"><span>Cadeaubon</span><span>{euro(sale.giftPaidCents/100)}</span></div>}
+        {sale.paymentMethod!=="GIFT_CARD"&&<div className="receipt-meta"><span>{sale.paymentMethod === "CASH" ? "Cash" : "Kaart"}</span><span>{euro(Number(sale.total)-sale.giftPaidCents/100)}</span></div>}
         {sale.paymentMethod === "CASH" && <><div className="receipt-meta"><span>Ontvangen</span><span>{euro(sale.cashReceived ?? 0)}</span></div><div className="receipt-meta"><span>Terug</span><span>{euro(sale.changeDue ?? 0)}</span></div></>}
         <div className="receipt-rule" /><div className="receipt-center">Bedankt voor je aankoop!</div>
       </article>

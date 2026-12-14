@@ -17,6 +17,9 @@ Module._load = originalLoad;
 let saved: any;
 let inventoryUpdates: any[];
 let movements: any[];
+let voucher: any={id:"voucher",status:"ACTIVE",expiresAt:new Date(Date.now()+86400000),balanceCents:5000,reservedCents:0};
+let giftUse:any;
+
 const tx = {
   inventoryLocation: { findFirst: async () => ({ id: "store" }) },
   productVariant: { findUnique: async ({ where }: any) => where.id === "known" ? {
@@ -29,9 +32,16 @@ const tx = {
   posSale: { create: async ({data}: any) => { saved = data; return { id:"sale", saleNumber:data.saleNumber }; } },
   inventoryMovement: { create: async (v: any) => { movements.push(v); } },
   auditLog: { create: async () => ({}) },
+  giftCard:{
+   findUnique:async()=>({...voucher}),
+   findUniqueOrThrow:async()=>({...voucher}),
+   updateMany:async({where,data}:any)=>{if(where.balanceCents!==voucher.balanceCents||where.reservedCents!==voucher.reservedCents)return{count:0};voucher.balanceCents-=data.balanceCents.decrement;return{count:1};}
+  },
+  giftCardUse:{create:async({data}:any)=>{giftUse=data;return data;}}
+
 };
 (prisma as any).$transaction = async (fn: any) => {
-  saved = undefined; inventoryUpdates = []; movements = [];
+  saved = undefined; inventoryUpdates = []; movements = []; giftUse=undefined;
   return fn(tx);
 };
 
@@ -62,4 +72,24 @@ test("invalid free prices, unknown VAT and insufficient cash are rejected", asyn
   assert.equal(saved,undefined);
   await assert.rejects(createPosSale({userId:"cashier",items:[manual],paymentMethod:"CASH",cashReceived:1}),/cashbedrag/);
   assert.equal(saved,undefined);
+});
+
+test("voucher-only POS payment records the full VAT and deducts no external money",async()=>{
+ voucher.balanceCents=5000;
+ await createPosSale({userId:"cashier",items:[manual],paymentMethod:"GIFT_CARD",giftCode:"B4A-GC-TEST",expectedGiftCents:785});
+ assert.equal(saved.paymentMethod,"GIFT_CARD");
+ assert.equal(saved.giftPaidCents,785);
+ assert.equal(String(saved.total),"7.85");
+ assert.equal(String(saved.taxTotal),"0.44");
+ assert.equal(voucher.balanceCents,4215);
+ assert.equal(giftUse.status,"CONSUMED");
+ assert.equal(saved.cashReceived,null);
+});
+test("partial gift plus cash calculates change from the remaining amount",async()=>{
+ voucher.balanceCents=500;
+ await createPosSale({userId:"cashier",items:[manual],paymentMethod:"CASH",cashReceived:5,giftCode:"B4A-GC-TEST",expectedGiftCents:500});
+ assert.equal(saved.paymentMethod,"CASH");
+ assert.equal(saved.giftPaidCents,500);
+ assert.equal(String(saved.changeDue),"2.15");
+ assert.equal(voucher.balanceCents,0);
 });

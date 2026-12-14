@@ -17,6 +17,11 @@ const checks = [
     note: "minstens 32 tekens",
   },
   {
+    name: "GIFT_CARD_SECRET",
+    ok: Boolean((env.GIFT_CARD_SECRET || env.AUTH_SECRET) && (env.GIFT_CARD_SECRET || env.AUTH_SECRET).length >= 32),
+    note: env.GIFT_CARD_SECRET ? "afzonderlijke cadeaubonsleutel ingesteld" : "AUTH_SECRET fallback; gebruik bij voorkeur een stabiele afzonderlijke sleutel",
+  },
+  {
     name: "APP_URL",
     ok: Boolean(env.APP_URL),
     note: env.APP_URL || "ontbreekt",

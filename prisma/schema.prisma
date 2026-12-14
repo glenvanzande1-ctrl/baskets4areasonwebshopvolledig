@@ -62,6 +62,7 @@ enum FulfillmentMethod {
 }
 
 enum PosPaymentMethod {
+  GIFT_CARD
   CASH
   CARD
 }
@@ -365,6 +366,8 @@ model Order {
   discountTotal     Decimal           @default(0) @db.Decimal(10, 2)
   shippingTotal     Decimal           @default(0) @db.Decimal(10, 2)
   discountCode      String?
+  giftPaidCents     Int               @default(0)
+  checkoutKey       String?           @unique
   shippingStreet    String?
   shippingHouseNumber String?
   shippingBox       String?
@@ -434,6 +437,7 @@ model PosSale {
   netTotal      Decimal          @db.Decimal(10, 2)
   taxTotal      Decimal          @db.Decimal(10, 2)
   total         Decimal          @db.Decimal(10, 2)
+  giftPaidCents Int              @default(0)
   cashReceived  Decimal?         @db.Decimal(10, 2)
   changeDue     Decimal?         @db.Decimal(10, 2)
   note          String?
@@ -478,6 +482,7 @@ model PosReturn {
   saleId      String
   userId      String
   total       Decimal         @db.Decimal(10, 2)
+  giftRefundCents Int         @default(0)
   note        String?
   createdAt   DateTime        @default(now())
   sale        PosSale         @relation(fields: [saleId], references: [id], onDelete: Restrict)
@@ -565,4 +570,62 @@ model BillitInvoiceSync {
 
   @@unique([sourceType, sourceId])
   @@index([status, updatedAt])
+}
+
+
+enum GiftCardStatus {
+  PENDING
+  ACTIVE
+  FAILED
+  BLOCKED
+}
+
+enum GiftCardUseStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+}
+
+model GiftCard {
+  id                String        @id @default(cuid())
+  requestKey        String        @unique
+  codeHash          String        @unique
+  codeEncrypted     String
+  codeLast4         String
+  recipientEmail    String
+  recipientName     String?
+  amountCents       Int
+  balanceCents      Int           @default(0)
+  reservedCents     Int           @default(0)
+  status            GiftCardStatus @default(PENDING)
+  source            String
+  customerId        String?
+  staffId           String?
+  paymentMethod     String?
+  providerPaymentId String?       @unique
+  checkoutUrl       String?
+  paidAt            DateTime?
+  expiresAt         DateTime?
+  emailSentAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  uses              GiftCardUse[]
+
+  @@index([status, expiresAt])
+  @@index([customerId, createdAt])
+}
+
+model GiftCardUse {
+  id             String            @id @default(cuid())
+  giftCardId     String
+  orderId        String?           @unique
+  posSaleId      String?           @unique
+  amountCents    Int
+  refundedCents  Int               @default(0)
+  status         GiftCardUseStatus
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  giftCard       GiftCard          @relation(fields: [giftCardId], references: [id], onDelete: Restrict)
+
+  @@index([giftCardId, createdAt])
 }

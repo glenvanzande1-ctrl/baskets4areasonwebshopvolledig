@@ -1,5 +1,7 @@
 # Baskets4aReason — kassa-update
 
+> Dit is de handleiding van de vorige kassaversie. Voor de huidige uitbreiding is README-CADEAUBONNEN.md leidend; die vereist wel een nieuwe migratie.
+
 ## Wat is aangepast?
 - Compacte zwart-gouden header en drie werkzones op laptop/iPad in liggende stand: producten en actieve verkoop, vrij bedrag, afrekenen.
 - Numeriek toetsenbord met komma, 00, wissen en backspace. Voer een bedrag inclusief BTW in, kies een actief BTW-tarief en voeg desgewenst een omschrijving toe. Het tarief blijft geselecteerd voor het volgende vrije artikel binnen dezelfde verkoop.

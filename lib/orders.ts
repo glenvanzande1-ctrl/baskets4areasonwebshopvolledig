@@ -6,6 +6,8 @@ import { validateDiscount } from "@/lib/discounts";
 import { getStoreSettings, postalCodes } from "@/lib/store-settings";
 import { sendOrderPaidEmail } from "@/lib/email";
 import { syncOrderToBillit } from "@/lib/billit";
+import { claimGift, recordGiftUse, settleGiftOrder } from "@/lib/gift-cards";
+import { paymentMetadata } from "@/lib/gift-payment";
 
 function money(cents: number) { return new Prisma.Decimal((cents / 100).toFixed(2)); }
 function cents(value: unknown) { return Math.round(Number(value) * 100); }
@@ -18,10 +20,17 @@ function makeOrderNumber() {
 export type CheckoutOptions = {
   fulfillmentMethod: FulfillmentMethod;
   discountCode?: string;
+  giftCode?: string;
+  expectedGiftCents?: number;
+  checkoutKey?: string;
   shipping?: { street:string; houseNumber:string; box?:string; postalCode:string; city:string; country?:string };
 };
 
 export async function createPendingOrder(customerId: string, cartId: string, options: CheckoutOptions) {
+  if(options.checkoutKey){
+    const previous=await prisma.order.findUnique({where:{checkoutKey:options.checkoutKey},include:{items:true}});
+    if(previous){if(previous.customerId!==customerId)throw new Error("Ongeldige afrekenaanvraag.");return previous;}
+  }
   const settings = await getStoreSettings();
   return prisma.$transaction(async (tx) => {
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
@@ -84,10 +93,11 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     const shippingTaxCents = shippingCents ? Math.round(shippingCents * shippingTaxRate / (100 + shippingTaxRate)) : 0;
     const totalCents = subtotalCents - discountCents + shippingCents;
     const taxCents = productTaxCents + shippingTaxCents;
+    const gift=await claimGift(tx,options.giftCode,totalCents,options.expectedGiftCents);
 
     const order = await tx.order.create({
       data: {
-        orderNumber: makeOrderNumber(), customerId, cartId, status: "PENDING_PAYMENT", fulfillmentMethod: options.fulfillmentMethod,
+        orderNumber: makeOrderNumber(), customerId, cartId, checkoutKey:options.checkoutKey, giftPaidCents:gift?.amount??0, status: "PENDING_PAYMENT", fulfillmentMethod: options.fulfillmentMethod,
         currency: "EUR", subtotal: money(subtotalCents), discountTotal: money(discountCents), shippingTotal: money(shippingCents),
         netTotal: money(totalCents - taxCents), taxTotal: money(taxCents), total: money(totalCents), discountCode: discount?.code ?? null,
         customerEmail: customer.email, customerFirstName: customer.firstName, customerLastName: customer.lastName,
@@ -110,6 +120,14 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
       await tx.inventoryStock.update({where:{variantId_locationId:{variantId:l.variantId,locationId:location.id}},data:{reserved:{increment:l.quantity}}});
       await tx.inventoryReservation.create({data:{variantId:l.variantId,locationId:location.id,quantity:l.quantity,referenceType:"ORDER",referenceId:order.id,expiresAt}});
     }
+    await recordGiftUse(tx,gift,{orderId:order.id});
+    if(totalCents===0||(gift && gift.amount===totalCents)){
+      await consumeOrderReservations(order.id,tx);
+      await settleGiftOrder(tx,order.id,true);
+      if(order.discountCode)await tx.discountCode.updateMany({where:{code:order.discountCode},data:{usedCount:{increment:1}}});
+      await tx.cartItem.deleteMany({where:{cartId}});
+      return tx.order.update({where:{id:order.id},data:{status:"PAID",paidAt:new Date()},include:{items:true}});
+    }
     return order;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
@@ -121,6 +139,7 @@ export async function releaseOrderReservations(orderId: string) {
       await tx.inventoryStock.update({ where: { variantId_locationId: { variantId: r.variantId, locationId: r.locationId } }, data: { reserved: { decrement: r.quantity } } });
       await tx.inventoryReservation.update({ where: { id: r.id }, data: { status: "RELEASED" } });
     }
+    await settleGiftOrder(tx,orderId,false);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
@@ -143,12 +162,19 @@ function mapPaymentStatus(status: MolliePayment["status"]) {
 export async function applyMollieStatus(payment: MolliePayment) {
   let becamePaid = false;
   const order = await prisma.$transaction(async (tx) => {
-    const local = await tx.payment.findUnique({ where: { providerPaymentId: payment.id }, include: { order: true } });
-    if (!local) throw new Error("Onbekende Mollie-betaling.");
+    let local = await tx.payment.findUnique({ where: { providerPaymentId: payment.id }, include: { order: true } });
+    if(!local){
+      const id=paymentMetadata(payment).orderId;
+      if(typeof id!=="string")throw new Error("Onbekende Mollie-betaling.");
+      const order=await tx.order.findUnique({where:{id},include:{payments:true}});
+      if(!order||order.payments.length||order.status!=="PENDING_PAYMENT"||payment.amount.currency!=="EUR"||cents(payment.amount.value)!==cents(order.total)-order.giftPaidCents)throw new Error("Onbekende Mollie-betaling.");
+      local=await tx.payment.create({data:{orderId:order.id,providerPaymentId:payment.id,amount:money(cents(payment.amount.value)),currency:"EUR",checkoutUrl:payment._links?.checkout?.href},include:{order:true}});
+    }
+    if(payment.amount.currency!=="EUR"||cents(payment.amount.value)!==cents(local.order.total)-local.order.giftPaidCents||cents(local.amount)!==cents(payment.amount.value))throw new Error("Mollie-bedrag komt niet overeen.");
     const mapped = mapPaymentStatus(payment.status);
     await tx.payment.update({ where: { id: local.id }, data: { status: mapped, method: payment.method ?? null, raw: payment as unknown as Prisma.InputJsonValue } });
     if (payment.status === "paid" && local.order.status === "PENDING_PAYMENT") {
-      await consumeOrderReservations(local.orderId, tx); becamePaid=true;
+      await consumeOrderReservations(local.orderId, tx); await settleGiftOrder(tx,local.orderId,true); becamePaid=true;
       await tx.order.update({ where: { id: local.orderId }, data: { status: "PAID", paidAt: new Date() } });
       if(local.order.discountCode) await tx.discountCode.updateMany({where:{code:local.order.discountCode},data:{usedCount:{increment:1}}});
       if (local.order.cartId) await tx.cartItem.deleteMany({ where: { cartId: local.order.cartId } });
@@ -158,15 +184,18 @@ export async function applyMollieStatus(payment: MolliePayment) {
         await tx.inventoryStock.update({ where: { variantId_locationId: { variantId: r.variantId, locationId: r.locationId } }, data: { reserved: { decrement: r.quantity } } });
         await tx.inventoryReservation.update({ where: { id: r.id }, data: { status: payment.status === "expired" ? "EXPIRED" : "RELEASED" } });
       }
+      await settleGiftOrder(tx,local.orderId,false);
       await tx.order.update({ where: { id: local.orderId }, data: { status: payment.status === "expired" ? "PAYMENT_EXPIRED" : "PAYMENT_FAILED" } });
     }
     return tx.order.findUnique({ where: { id: local.orderId } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   if (becamePaid && order) {
-    await Promise.allSettled([
-      sendOrderPaidEmail(order.id),
-      syncOrderToBillit(order.id),
-    ]).then((results) => results.forEach((result) => { if (result.status === "rejected") console.error(result.reason); }));
+    await notifyPaidOrder(order.id);
   }
   return order;
+}
+
+
+export async function notifyPaidOrder(id:string) {
+ await Promise.allSettled([sendOrderPaidEmail(id),syncOrderToBillit(id)]);
 }

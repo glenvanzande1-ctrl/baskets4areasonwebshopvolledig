@@ -85,7 +85,7 @@ export async function getReport(period: ReportPeriod) {
   const shipping = orders.reduce((s, o) => s + Number(o.shippingTotal), 0);
   const discountsTotal = orders.reduce((s, o) => s + Number(o.discountTotal), 0);
 
-  let posGross = 0, posNet = 0, posTax = 0, returnGross = 0, cash = 0, card = 0;
+  let posGross = 0, posNet = 0, posTax = 0, returnGross = 0, cash = 0, card = 0, posGift = 0;
   const productMap = new Map<string, { name: string; quantity: number; revenue: number }>();
   const taxMap = new Map<string, { percentage: number; gross: number; net: number; tax: number }>();
   const dailyMap = new Map<string, { online: number; pos: number }>();
@@ -142,7 +142,10 @@ export async function getReport(period: ReportPeriod) {
       }
     }
     addDaily(sale.createdAt, "pos", saleGrossAfterReturns);
-    if (sale.paymentMethod === "CASH") cash += saleGrossAfterReturns; else card += saleGrossAfterReturns;
+    const netGift=Math.max(0,(sale.giftPaidCents-sale.returns.reduce((n,r)=>n+r.giftRefundCents,0))/100);
+    posGift+=netGift;
+    const other=Math.max(0,saleGrossAfterReturns-netGift);
+    if (sale.paymentMethod === "CASH") cash += other; else if(sale.paymentMethod==="CARD")card += other;
   }
 
   const totalGross = onlineGross + posGross;
@@ -164,7 +167,7 @@ export async function getReport(period: ReportPeriod) {
     period, start, end,
     summary: {
       totalGross: money(totalGross), totalNet: money(totalNet), totalTax: money(totalTax), onlineGross: money(onlineGross), posGross: money(posGross),
-      cash: money(cash), card: money(card), shipping: money(shipping), discountsTotal: money(discountsTotal), returns: money(returnGross),
+      cash: money(cash), card: money(card), posGift:money(posGift), onlineGift:money(orders.reduce((sum,o)=>sum+o.giftPaidCents/100,0)), shipping: money(shipping), discountsTotal: money(discountsTotal), returns: money(returnGross),
       orderCount, onlineOrderCount: orders.length, posSaleCount: posSales.length, average: money(average),
       onHandUnits, reservedUnits, lowStockCount: lowStock.length, retailInventoryValue: money(retailInventoryValue),
     },

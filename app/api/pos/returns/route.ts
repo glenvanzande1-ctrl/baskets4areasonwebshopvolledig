@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   try {
     const body = schema.parse(await request.json());
     const posReturn = await createPosReturn({ userId: session.userId, ...body });
-    return NextResponse.json({ ok: true, returnNumber: posReturn.returnNumber });
+    return NextResponse.json({ ok: true, returnNumber: posReturn.returnNumber, giftRefundCents:posReturn.giftRefundCents, otherRefundCents:Math.round(Number(posReturn.total)*100)-posReturn.giftRefundCents });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Retour verwerken mislukt." }, { status: 400 });
   }

@@ -15,7 +15,9 @@ const schema = z.object({
       quantity: z.number().int().positive().max(MAX_QUANTITY),
     }).strict(),
   ])).min(1).max(500),
-  paymentMethod: z.enum(["CASH", "CARD"]),
+  paymentMethod: z.enum(["CASH", "CARD", "GIFT_CARD"]),
+  giftCode:z.string().max(100).optional(),
+  expectedGiftCents:z.number().int().nonnegative().optional(),
   cashReceived: z.number().finite().nonnegative().max(MAX_SALE_CENTS / 100).optional().nullable(),
   note: z.string().max(300).optional().nullable(),
 });

@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db";
+import {redirect} from "next/navigation";
+import {getSession} from "@/lib/auth";
 import PosReturnForm from "@/components/PosReturnForm";
 
 export default async function ReturnPage({searchParams}:{searchParams:Promise<{sale?:string}>}){
+  if(!await getSession())redirect("/login?next=/pos/retour");
   const {sale:query}=await searchParams;
   const sale=query?await prisma.posSale.findUnique({where:{saleNumber:query.trim()},include:{items:{include:{returnItems:true}}}}):null;
   return <main className="pos"><section className="pos-panel"><div className="topbar"><div><div className="brand">Baskets4areason</div><h1>Retour fysieke winkel</h1></div><a className="btn secondary" href="/pos">Terug naar kassa</a></div>

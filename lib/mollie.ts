@@ -63,8 +63,9 @@ export type MolliePayment = {
     | "canceled"
     | "expired";
   method?: string | null;
+  paidAt?: string | null;
   amount: { value: string; currency: string };
-  metadata?: { orderId?: string; orderNumber?: string } | string | null;
+  metadata?: { orderId?: string; orderNumber?: string; giftCardId?: string } | string | null;
   _links?: { checkout?: { href?: string } };
 };
 
@@ -89,6 +90,7 @@ export async function createMolliePayment(input: {
 
   return mollieFetch<MolliePayment>("/payments", {
     method: "POST",
+    headers:{"Idempotency-Key":`order-${input.orderId}`},
     body: JSON.stringify(body),
   });
 }
@@ -97,4 +99,18 @@ export async function getMolliePayment(paymentId: string) {
   return mollieFetch<MolliePayment>(
     `/payments/${encodeURIComponent(paymentId)}`
   );
+}
+
+export async function createGiftCardPayment(input:{id:string;amount:string}) {
+ const base=appUrl();
+ return mollieFetch<MolliePayment>("/payments",{
+  method:"POST",headers:{"Idempotency-Key":`gift-${input.id}`},
+  body:JSON.stringify({
+    amount:{currency:"EUR",value:input.amount},
+    description:"Baskets4areason cadeaubon",
+    redirectUrl:`${base}/cadeaubon/${encodeURIComponent(input.id)}`,
+    ...(base.includes("localhost")||base.includes("127.0.0.1")?{}:{webhookUrl:`${base}/api/mollie/webhook`}),
+    metadata:{giftCardId:input.id},locale:"nl_BE"
+  })
+ });
 }

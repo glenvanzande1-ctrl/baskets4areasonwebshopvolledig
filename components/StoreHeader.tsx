@@ -33,6 +33,7 @@ export default async function StoreHeader() {
             <summary aria-label="Menu openen"><Icon name="menu" /></summary>
             <nav>
               <a href="/producten">Alle cadeaus</a>
+              <a href="/cadeaubon">Cadeaubonnen</a>
               {categories.map((c) => <a href={`/producten?categorie=${c.slug}`} key={c.id}>{c.name}</a>)}
               <a href={customer ? "/account" : "/account/login"}>{customer ? "Mijn account" : "Inloggen"}</a>
             </nav>
@@ -63,6 +64,7 @@ export default async function StoreHeader() {
 
         <nav className="shop-category-nav" aria-label="Categorieën">
           <a href="/producten">Alle cadeaus</a>
+              <a href="/cadeaubon">Cadeaubonnen</a>
           {categories.map((c) => <a href={`/producten?categorie=${c.slug}`} key={c.id}>{c.name}</a>)}
         </nav>
       </header>

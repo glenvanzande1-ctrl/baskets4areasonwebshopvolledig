@@ -35,6 +35,7 @@ export default async function PosPage() {
         </header>
         <nav className="pos-compact-nav" aria-label="Kassanavigatie">
           <a href="/pos" aria-current="page">Verkoop</a>
+          <a href="/pos/cadeaubon" target="_blank" rel="noopener noreferrer">Cadeaubon verkopen</a>
           <a href="/pos/retour">Retour</a>
           <a href="/pos/historiek">Historiek</a>
           <a href="/pos/testbon?print=1">Testbon afdrukken</a>

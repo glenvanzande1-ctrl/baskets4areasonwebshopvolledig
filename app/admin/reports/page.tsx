@@ -33,7 +33,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <section className="report-box"><span className="eyebrow">Verkoopkanalen</span><h2>Webshop vs winkel</h2>
         <div className="channel-row"><span>Webshop</span><strong>{euro(r.summary.onlineGross)}</strong></div><div className="channel-meter"><i style={{width:`${r.summary.totalGross? r.summary.onlineGross/r.summary.totalGross*100:0}%`}}/></div>
         <div className="channel-row"><span>Fysieke winkel</span><strong>{euro(r.summary.posGross)}</strong></div><div className="channel-meter"><i style={{width:`${r.summary.totalGross? r.summary.posGross/r.summary.totalGross*100:0}%`}}/></div>
-        <hr/><div className="channel-row"><span>Cash</span><strong>{euro(r.summary.cash)}</strong></div><div className="channel-row"><span>Kaart</span><strong>{euro(r.summary.card)}</strong></div><div className="channel-row"><span>POS-retouren</span><strong>- {euro(r.summary.returns)}</strong></div>
+        <hr/><div className="channel-row"><span>Cash</span><strong>{euro(r.summary.cash)}</strong></div><div className="channel-row"><span>Kaart</span><strong>{euro(r.summary.card)}</strong></div><div className="channel-row"><span>Cadeaubonnen (POS)</span><strong>{euro(r.summary.posGift)}</strong></div><div className="channel-row"><span>Cadeaubonnen (webshop)</span><strong>{euro(r.summary.onlineGift)}</strong></div><div className="channel-row"><span>POS-retouren</span><strong>- {euro(r.summary.returns)}</strong></div>
       </section>
     </div>
 

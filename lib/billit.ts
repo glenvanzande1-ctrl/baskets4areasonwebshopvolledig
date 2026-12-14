@@ -223,7 +223,7 @@ export async function syncOrderToBillit(orderId: string) {
     PaidDate: date.toISOString(),
     ExternalProvider: "Baskets4areason Platform",
     ExternalProviderID: order.id,
-    Comments: `Automatisch aangemaakt na webshopverkoop ${order.orderNumber}`,
+    Comments: `Automatisch aangemaakt na webshopverkoop ${order.orderNumber}.${order.giftPaidCents?` Cadeaubon: EUR ${(order.giftPaidCents/100).toFixed(2)}; overige betaling: EUR ${(Number(order.total)-order.giftPaidCents/100).toFixed(2)}.`:""}`,
     Customer: customer,
     OrderLines: lines,
   };
@@ -263,7 +263,7 @@ export async function syncPosSaleToBillit(saleId: string) {
     PaidDate: sale.createdAt.toISOString(),
     ExternalProvider: "Baskets4areason Platform",
     ExternalProviderID: sale.id,
-    Comments: `Automatisch aangemaakt na kassaverkoop ${sale.saleNumber}. Betaalwijze: ${sale.paymentMethod === "CASH" ? "cash" : "kaart"}.`,
+    Comments: `Automatisch aangemaakt na kassaverkoop ${sale.saleNumber}. Betaalwijze: ${sale.paymentMethod === "GIFT_CARD"?"cadeaubon":sale.paymentMethod === "CASH" ? "cash" : "kaart"}.${sale.giftPaidCents?` Cadeaubon: EUR ${(sale.giftPaidCents/100).toFixed(2)}; overige betaling: EUR ${(Number(sale.total)-sale.giftPaidCents/100).toFixed(2)}.`:""}`,
     Customer: {
       Name: customerName,
       PartyType: "Customer",

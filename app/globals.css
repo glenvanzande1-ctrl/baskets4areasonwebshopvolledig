@@ -534,3 +534,14 @@ button, input, select, textarea { max-width: 100%; }
   .pos-register--keypad .pos-line>.text-btn{grid-column:2}
   .pos-register--keypad .pos-payments{grid-template-columns:1fr 1fr}
 }
+
+/* Cadeaubonnen: checkout, kassa en beheer */
+.gift-purchase-panel{max-width:680px;margin-inline:auto;padding:28px;background:#fff;border:1px solid #e6ddd1;border-radius:16px}
+.gift-form{display:grid;gap:14px}.gift-form label{display:grid;gap:6px;font-weight:650}.gift-form label.radio-row{display:flex;align-items:center;gap:10px;font-weight:500;min-height:44px}.gift-form .input{min-height:48px}
+.gift-tender{display:grid;grid-template-columns:1fr 1fr;gap:10px}.gift-tender button{background:white;border:1px solid #d5c6b3;border-radius:10px;min-height:50px;font-weight:750}.gift-tender button.active{background:#e8d8bc;border-color:#a47b43}
+.gift-primary{min-height:52px;background:#236e45;color:white}
+.gift-shop-layout{display:grid;grid-template-columns:1fr 1fr;gap:25px;align-items:start;max-width:1150px;margin:auto}.gift-visual{display:grid;gap:12px;padding:35px;background:#f6eee1;border-radius:20px}.gift-visual>span{font-size:.8rem;font-weight:bold;letter-spacing:.1em;color:#977140}.gift-visual h1{font-size:clamp(2rem,4vw,3rem);margin:0}.gift-visual-card{display:grid;gap:22px;border-radius:16px;padding:28px;background:linear-gradient(140deg,#171717,#343029);color:#e8c794;box-shadow:0 12px 30px #0002;aspect-ratio:1.55}.gift-visual-card strong{font-family:Georgia,serif;font-size:clamp(1.7rem,3vw,2.5rem);color:white}.gift-visual-card small,.gift-visual-card span{font-size:.85rem}
+.gift-code-row{display:flex;gap:8px;align-items:stretch}.gift-code-row input{min-width:0;flex:1}.gift-code-row .btn{flex-shrink:0;min-height:44px}.gift-applied{background:#ecf6ed;border:1px solid #c1d9c4;padding:12px;border-radius:10px;margin-top:8px}.gift-applied p{margin:4px 0}.gift-admin-actions{display:flex;flex-wrap:wrap;gap:8px}.gift-admin-card{background:white;border:1px solid #e6ddd1;padding:18px;border-radius:12px;margin:12px 0}.gift-admin-card h3{margin:0 0 8px}.gift-admin-card details{margin-top:12px}.gift-admin-card summary{cursor:pointer}.gift-admin-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}.gift-admin-meta small{display:block;color:#71675b}.gift-admin-meta strong{overflow-wrap:anywhere}
+@media(max-width:760px){.gift-shop-layout{grid-template-columns:1fr}.gift-purchase-panel{padding:18px}.gift-visual{padding:20px}.gift-code-row{flex-wrap:wrap}.gift-code-row input{min-width:130px}}
+.gift-checkout-pos{display:grid;gap:6px;margin-top:12px}.gift-checkout-pos>label{font-weight:700;font-size:.85rem}.gift-checkout-pos .input{min-height:44px;font-size:.86rem;padding:8px}.gift-checkout-pos .btn{font-size:.8rem;padding:8px}
+.gift-purchase-history{grid-column:1/-1;background:white;border:1px solid #e6ddd1;padding:20px;border-radius:14px}

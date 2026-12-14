@@ -33,6 +33,20 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   const [error, setError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD">("CARD");
   const [cashReceived, setCashReceived] = useState("");
+  const [giftCode,setGiftCode]=useState("");
+  const [giftBalance,setGiftBalance]=useState<number|null>(null);
+  const [giftChecking,setGiftChecking]=useState(false);
+  async function checkGift(){
+    if(!giftCode.trim()||giftChecking||busy)return;
+    setGiftChecking(true);setError("");setGiftBalance(null);
+    try{
+      const response=await fetch("/api/gift-cards/balance",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:giftCode,source:"POS"})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error);
+      setGiftBalance(data.availableCents);setCashReceived("");
+    }catch(e){setError(e instanceof Error?e.message:"Cadeaubon niet beschikbaar.");}finally{setGiftChecking(false);}
+  }
+  function clearGift(){setGiftBalance(null);setGiftCode("");setCashReceived("");}
+
   const inputRef = useRef<HTMLInputElement>(null);
   const saleLock = useRef(false);
   const scanLock = useRef(false);
@@ -67,6 +81,9 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
   const totalCents = useMemo(() => cart.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0), [cart]);
   const total = totalCents / 100;
+  const giftPaidCents=Math.min(giftBalance??0,totalCents);
+  const dueCents=totalCents-giftPaidCents;
+  const giftOnly=giftPaidCents>0&&dueCents===0;
   const taxRows = useMemo(() => {
     const map = new Map<number, number>();
     for (const item of cart) {
@@ -76,8 +93,8 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
     return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([rate, amount]) => [rate, amount / 100] as const);
   }, [cart]);
   const cashCents = /^\d+(?:[,.]\d{0,2})?$/.test(cashReceived.trim()) ? Math.round(Number(cashReceived.replace(",", ".")) * 100) : NaN;
-  const validCash = Number.isSafeInteger(cashCents) && cashCents >= totalCents && cashCents <= MAX_SALE_CENTS;
-  const changeDue = paymentMethod === "CASH" && validCash ? (cashCents - totalCents) / 100 : 0;
+  const validCash = Number.isSafeInteger(cashCents) && cashCents >= dueCents && cashCents <= MAX_SALE_CENTS;
+  const changeDue = paymentMethod === "CASH" && validCash ? (cashCents - dueCents) / 100 : 0;
 
   function focusScanner() {
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -247,7 +264,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   }
 
   async function completeSale() {
-    if (saleLock.current || scanLock.current || quickMode || manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (paymentMethod === "CASH" && !validCash)) return;
+    if (saleLock.current || scanLock.current || quickMode || manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)) return;
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
@@ -261,17 +278,19 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
           items: cart.map((line) => line.manual
             ? { manual: true, ...line.manual, quantity: line.quantity }
             : { variantId: line.id, quantity: line.quantity }),
-          paymentMethod,
-          cashReceived: paymentMethod === "CASH" ? cashValue : null,
+          paymentMethod:giftOnly?"GIFT_CARD":paymentMethod,
+          giftCode:giftPaidCents>0?giftCode:undefined,expectedGiftCents:giftPaidCents>0?giftPaidCents:undefined,
+          cashReceived: !giftOnly&&paymentMethod === "CASH" ? cashValue : null,
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Verkoop opslaan mislukt.");
       setCart([]);
-      setCashReceived("");
+      setCashReceived("");clearGift();
       window.location.href = `/pos/receipt/${data.saleNumber}?print=1`;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
+      if(giftCode.trim())setGiftBalance(null);
       saleLock.current = false;
       setBusy(false);
       focusScanner();
@@ -326,7 +345,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
           ))}
           <button className="pos-reset-sale" type="button" disabled={!cart.length || busy} onClick={() => {
             if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
-            setCart([]); setError(""); setCashReceived(""); setManualAmount(""); setManualName(""); focusScanner();
+            setCart([]); setError(""); clearGift(); setManualAmount(""); setManualName(""); focusScanner();
           }}>Winkelmand wissen</button>
         </div>
       </section>
@@ -360,16 +379,17 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
       <aside className="pos-checkout pos-checkout--revamp">
         <div className="pos-checkout-card">
-          <div className="pos-section-head"><h2>Afrekenen</h2><span>{paymentMethod === "CARD" ? "Kaartbetaling" : "Cashbetaling"}</span></div>
+          <div className="pos-section-head"><h2>Afrekenen</h2><span>{giftOnly?"Cadeaubon":paymentMethod === "CARD" ? "Kaartbetaling" : "Cashbetaling"}</span></div>
           <div className="pos-total"><span>Totaal</span><strong>{euro(total)}</strong></div>
           {taxRows.map(([rate, amount]) => <div className="pos-tax" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
 
-          <div className="pos-payments">
+          <div className="gift-checkout-pos"><label>Cadeauboncode</label><div className="gift-code-row"><input className="input" placeholder="B4A-GC-…" value={giftCode} disabled={busy||giftChecking} onChange={e=>{setGiftCode(e.target.value.toUpperCase());setGiftBalance(null);setCashReceived("");}}/><button className="btn secondary" type="button" disabled={busy||giftChecking||!giftCode.trim()} onClick={checkGift}>{giftChecking?"…":"Toepassen"}</button></div>{giftBalance!==null&&<div className="gift-applied"><p>Saldo: {euro(giftBalance/100)}</p><p>Cadeaubon: − {euro(giftPaidCents/100)}</p><p>Nog te betalen: <strong>{euro(dueCents/100)}</strong></p><button className="text-btn" type="button" disabled={busy} onClick={clearGift}>Verwijderen</button></div>}</div>
+          {!giftOnly&&<div className="pos-payments">
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>Kaart</button>
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
-          </div>
+          </div>}
 
-          {paymentMethod === "CASH" && (
+          {!giftOnly && paymentMethod === "CASH" && (
             <div className="cash-box">
               <label>Ontvangen bedrag
                 <input className="input" inputMode="decimal" value={cashReceived} disabled={busy} onChange={(e) => setCashReceived(e.target.value)} placeholder="0,00" />
@@ -380,8 +400,8 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
           {manualCents && <p className="muted pos-pending-amount">Voeg het vrije bedrag eerst toe of wis het.</p>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || searching || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (paymentMethod === "CASH" && !validCash)} onClick={completeSale}>
-            {busy ? "Bezig…" : `Verkoop afronden · ${euro(total)}`}
+          <button className="btn pos-complete" type="button" disabled={busy || searching || giftChecking || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)} onClick={completeSale}>
+            {busy ? "Bezig…" : `Verkoop afronden · ${euro(dueCents/100)}`}
           </button>
         </div>
       </aside>

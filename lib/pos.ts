@@ -2,6 +2,7 @@ import { Prisma, PosPaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
 import { syncPosSaleToBillit } from "@/lib/billit";
+import { claimGift, recordGiftUse, refundPosGift } from "@/lib/gift-cards";
 import { lineAmounts, MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 type ManualSaleItem = { manual: true; priceCents: number; taxRateId: string; description?: string; quantity: number };
@@ -30,6 +31,8 @@ export async function createPosSale(input: {
   paymentMethod: PosPaymentMethod;
   cashReceived?: number | null;
   note?: string | null;
+  giftCode?: string;
+  expectedGiftCents?: number;
 }) {
   if (!input.items.length) throw new Error("De kassamand is leeg.");
 
@@ -107,13 +110,18 @@ export async function createPosSale(input: {
       taxTotalCents += taxCents;
     }
     if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > MAX_SALE_CENTS) throw new Error("Het verkoopbedrag is ongeldig of te hoog.");
-    const cashReceivedCents = input.paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
-    if (input.paymentMethod === "CASH" && (cashReceivedCents ?? 0) < totalCents) throw new Error("Het ontvangen cashbedrag is lager dan het totaal.");
-    const changeDueCents = input.paymentMethod === "CASH" ? (cashReceivedCents! - totalCents) : null;
+    const gift=await claimGift(tx,input.giftCode,totalCents,input.expectedGiftCents);
+    const giftPaidCents=gift?.amount??0;
+    const remainingCents=totalCents-giftPaidCents;
+    const paymentMethod=giftPaidCents>0&&remainingCents===0?"GIFT_CARD":input.paymentMethod;
+    if(paymentMethod==="GIFT_CARD"&&(remainingCents!==0||giftPaidCents===0))throw new Error("Kies een geldige betaalmethode.");
+    const cashReceivedCents = paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
+    if (paymentMethod === "CASH" && (cashReceivedCents ?? 0) < remainingCents) throw new Error("Het ontvangen cashbedrag is lager dan het resterende totaal.");
+    const changeDueCents = cashReceivedCents == null ? null : cashReceivedCents - remainingCents;
 
     const sale = await tx.posSale.create({
       data: {
-        saleNumber: makeSaleNumber(), userId: input.userId, locationId: location.id, paymentMethod: input.paymentMethod,
+        saleNumber: makeSaleNumber(), userId: input.userId, locationId: location.id, paymentMethod, giftPaidCents,
         netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
         cashReceived: cashReceivedCents == null ? null : money(cashReceivedCents),
         changeDue: changeDueCents == null ? null : money(changeDueCents), note: input.note?.trim() || null,
@@ -125,6 +133,8 @@ export async function createPosSale(input: {
       },
       include: { items: true },
     });
+
+    await recordGiftUse(tx,gift,{posSaleId:sale.id});
 
     for (const l of lines) {
       if (!l.variantId || !l.trackInventory || !l.stockId || l.stockAfter == null) continue;
@@ -138,7 +148,7 @@ export async function createPosSale(input: {
     }
 
     await tx.auditLog.create({
-      data: { userId: input.userId, action: "POS_SALE_CREATED", entityType: "PosSale", entityId: sale.id, metadata: { saleNumber: sale.saleNumber, total: (totalCents / 100).toFixed(2), paymentMethod: input.paymentMethod } },
+      data: { userId: input.userId, action: "POS_SALE_CREATED", entityType: "PosSale", entityId: sale.id, metadata: { saleNumber: sale.saleNumber, total: (totalCents / 100).toFixed(2), paymentMethod, giftPaidCents } },
     });
     return sale;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -164,7 +174,10 @@ export async function createPosReturn(input: {
 
     let totalCents = 0;
     const returnLines: Array<{ saleItemId: string; variantId: string | null; quantity: number; unitCents: number; lineCents: number; restock: boolean }> = [];
+    const seen=new Set<string>();
     for (const requested of input.items) {
+      if(seen.has(requested.saleItemId))throw new Error("Retourregel is dubbel opgenomen.");
+      seen.add(requested.saleItemId);
       if (!Number.isInteger(requested.quantity) || requested.quantity <= 0) throw new Error("Ongeldige retourhoeveelheid.");
       const item = sale.items.find((x) => x.id === requested.saleItemId);
       if (!item) throw new Error("Retourartikel hoort niet bij deze verkoop.");
@@ -176,9 +189,10 @@ export async function createPosReturn(input: {
       returnLines.push({ saleItemId: item.id, variantId: item.variantId, quantity: requested.quantity, unitCents, lineCents, restock: Boolean(requested.restock && item.variantId) });
     }
 
+    const giftRefundCents=sale.giftPaidCents>0?await refundPosGift(tx,sale.id,totalCents):0;
     const posReturn = await tx.posReturn.create({
       data: {
-        returnNumber: makeReturnNumber(), saleId: sale.id, userId: input.userId, total: money(totalCents), note: input.note?.trim() || null,
+        returnNumber: makeReturnNumber(), saleId: sale.id, userId: input.userId, total: money(totalCents), giftRefundCents, note: input.note?.trim() || null,
         items: { create: returnLines.map((r) => ({ saleItemId: r.saleItemId, variantId: r.variantId, quantity: r.quantity, unitPrice: money(r.unitCents), lineTotal: money(r.lineCents), restocked: r.restock })) },
       },
       include: { items: true },
