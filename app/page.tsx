@@ -1,3 +1,4 @@
+import NewsletterSignup from "@/components/NewsletterSignup";
 import StoreHeader from "@/components/StoreHeader";
 import StoreFooter from "@/components/StoreFooter";
 import StoreProductCard from "@/components/StoreProductCard";
@@ -117,12 +118,8 @@ export default async function StoreHome() {
           </div>
         </section>
 
+        <NewsletterSignup />
         <section className="shop-bottom-grid">
-          <div className="shop-newsletter-card">
-            <span className="shop-news-icon">✉</span>
-            <div><h3>Ontdek meer cadeau-inspiratie</h3><p>Maak een account aan voor een vlotte checkout en een overzicht van je bestellingen.</p></div>
-            <a href="/account/registreren">Account maken →</a>
-          </div>
           <div className="shop-service-card">
             <span>🚚<small>Afhalen<br />in Zele</small></span>
             <span>🎁<small>Met zorg<br />samengesteld</small></span>

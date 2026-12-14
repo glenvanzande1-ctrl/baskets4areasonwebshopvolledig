@@ -629,3 +629,81 @@ model GiftCardUse {
 
   @@index([giftCardId, createdAt])
 }
+
+enum NewsletterSubscriberStatus {
+  PENDING
+  ACTIVE
+  UNSUBSCRIBED
+}
+
+enum NewsletterCampaignStatus {
+  DRAFT
+  SENDING
+  COMPLETED
+}
+
+enum NewsletterDeliveryStatus {
+  PENDING
+  SENDING
+  ACCEPTED
+  SKIPPED
+  FAILED
+  UNCERTAIN
+}
+
+model NewsletterSubscriber {
+  id String @id @default(cuid())
+  email String @unique
+  name String?
+  status NewsletterSubscriberStatus @default(PENDING)
+  consentSource String?
+  consentNote String?
+  consentedAt DateTime?
+  unsubscribedAt DateTime?
+  confirmTokenHash String? @unique
+  confirmExpiresAt DateTime?
+  confirmationRequestedAt DateTime?
+  unsubscribeToken String @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries NewsletterDelivery[]
+  @@index([status, createdAt])
+  @@index([confirmationRequestedAt])
+}
+
+model NewsletterCampaign {
+  id String @id @default(cuid())
+  subject String
+  title String
+  body String
+  imageUrl String?
+  actionLabel String?
+  actionUrl String?
+  status NewsletterCampaignStatus @default(DRAFT)
+  createdBy String
+  leaseId String?
+  leaseUntil DateTime?
+  startedAt DateTime?
+  finishedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries NewsletterDelivery[]
+  @@index([status, createdAt])
+}
+
+model NewsletterDelivery {
+  id String @id @default(cuid())
+  campaignId String
+  subscriberId String
+  status NewsletterDeliveryStatus @default(PENDING)
+  batchId String?
+  providerEmailId String?
+  attemptedAt DateTime?
+  failureReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  campaign NewsletterCampaign @relation(fields:[campaignId], references:[id], onDelete:Restrict)
+  subscriber NewsletterSubscriber @relation(fields:[subscriberId], references:[id], onDelete:Restrict)
+  @@unique([campaignId, subscriberId])
+  @@index([campaignId, status])
+}

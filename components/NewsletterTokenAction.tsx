@@ -1,0 +1,6 @@
+"use client";
+import {useState} from "react";
+export default function NewsletterTokenAction({token,mode}:{token:string;mode:"confirm"|"unsubscribe"}){
+ const [state,setState]=useState(""),[busy,setBusy]=useState(false);
+ return <main className="shell"><section className="card"><a className="back" href="/">← Webshop</a><h1>{mode==="confirm"?"Bevestig je inschrijving":"Nieuwsbrief uitschrijven"}</h1>{state?<p role="status">{state}</p>:<><p>{mode==="confirm"?"Klik hieronder om de nieuwsbrief te ontvangen.":"Wil je geen nieuwsbrieven meer ontvangen?"}</p><button className="btn" disabled={busy} onClick={async()=>{setBusy(true);try{const r=await fetch("/api/newsletter/"+mode,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});const b=await r.json();setState(!r.ok?"Dit lukt momenteel niet. Open de link opnieuw om het nog eens te proberen.":b.ok?(mode==="confirm"?"Je bent ingeschreven. Bedankt!":"Je bent uitgeschreven."):"Deze link is verlopen of al gebruikt. Schrijf je opnieuw in op de homepage.")}catch{setState("Verbinding mislukt. Open de link opnieuw.")}finally{setBusy(false)}}}>{busy?"Even geduld…":mode==="confirm"?"Inschrijving bevestigen":"Uitschrijven"}</button></>}<p><a href="/">Terug naar de webshop</a></p></section></main>
+}
