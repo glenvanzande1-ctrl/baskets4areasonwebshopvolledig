@@ -7,6 +7,9 @@ import { getStoreSettings, postalCodes } from "@/lib/store-settings";
 import { sendOrderPaidEmail } from "@/lib/email";
 import { syncOrderToBillit } from "@/lib/billit";
 import { claimGift, recordGiftUse, settleGiftOrder } from "@/lib/gift-cards";
+import { activity,prepareLoyalty,settleOrderLoyalty } from "@/lib/loyalty";
+import { earnedPoints,splitDiscount } from "@/lib/loyalty-rules";
+import { scheduleWalletSync } from "@/lib/google-wallet";
 import { paymentMetadata } from "@/lib/gift-payment";
 
 function money(cents: number) { return new Prisma.Decimal((cents / 100).toFixed(2)); }
@@ -23,6 +26,9 @@ export type CheckoutOptions = {
   giftCode?: string;
   expectedGiftCents?: number;
   checkoutKey?: string;
+  loyaltyCardId?: string;
+  redeemLoyalty?: boolean;
+  expectedLoyaltyCents?: number;
   shipping?: { street:string; houseNumber:string; box?:string; postalCode:string; city:string; country?:string };
 };
 
@@ -71,7 +77,16 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     }
     if(settings.minimumOrderAmount && subtotalCents < cents(settings.minimumOrderAmount)) throw new Error(`Minimum bestelbedrag is € ${Number(settings.minimumOrderAmount).toFixed(2).replace(".",",")}.`);
     const discount = await validateDiscount(options.discountCode, subtotalCents, tx);
-    const discountCents = discount?.amountCents ?? 0;
+    if(options.redeemLoyalty&&(discount||options.giftCode))throw new Error("Combineer een puntenbeloning niet met een kortingscode of cadeaubon.");
+    if(options.redeemLoyalty&&!options.loyaltyCardId)throw new Error("Koppel eerst je klantenkaart.");
+    let loyalty=null;
+    if(options.loyaltyCardId){
+      const linked=await tx.loyaltyCard.findUnique({where:{id:options.loyaltyCardId}});
+      if(linked?.customerId!==customerId)throw new Error("Klantenkaart niet gekoppeld.");
+      loyalty=await prepareLoyalty(tx,options.loyaltyCardId,subtotalCents,!!options.redeemLoyalty,options.expectedLoyaltyCents);
+      if(loyalty)loyalty.earn=earnedPoints(subtotalCents-(discount?.amountCents??0)-loyalty.discount,loyalty.rate);
+    }
+    const discountCents = (discount?.amountCents ?? 0)+(loyalty?.discount??0);
 
     let shippingCents = 0;
     if(options.fulfillmentMethod === "DELIVERY") {
@@ -80,11 +95,9 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     }
 
     // Verdeel korting proportioneel over lijnen zodat btw per artikel correct blijft.
-    let remainingDiscount = discountCents;
+    const discountedLines=splitDiscount(rawLines.map(l=>l.grossCents),discountCents);
     const lines = rawLines.map((l, index) => {
-      const share = index === rawLines.length - 1 ? remainingDiscount : Math.round(discountCents * l.grossCents / Math.max(1, subtotalCents));
-      remainingDiscount -= share;
-      const discountedGross = Math.max(0, l.grossCents - share);
+      const discountedGross = discountedLines[index];
       const taxCents = Math.round(discountedGross * l.taxPercentage / (100 + l.taxPercentage));
       return {...l,lineTotalCents:discountedGross,netCents:discountedGross-taxCents,taxCents};
     });
@@ -98,7 +111,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     const order = await tx.order.create({
       data: {
         orderNumber: makeOrderNumber(), customerId, cartId, checkoutKey:options.checkoutKey, giftPaidCents:gift?.amount??0, status: "PENDING_PAYMENT", fulfillmentMethod: options.fulfillmentMethod,
-        currency: "EUR", subtotal: money(subtotalCents), discountTotal: money(discountCents), shippingTotal: money(shippingCents),
+        currency: "EUR", ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), subtotal: money(subtotalCents), discountTotal: money(discountCents), shippingTotal: money(shippingCents),
         netTotal: money(totalCents - taxCents), taxTotal: money(taxCents), total: money(totalCents), discountCode: discount?.code ?? null,
         customerEmail: customer.email, customerFirstName: customer.firstName, customerLastName: customer.lastName,
         shippingStreet: options.fulfillmentMethod==="DELIVERY"?options.shipping?.street:null,
@@ -121,9 +134,11 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
       await tx.inventoryReservation.create({data:{variantId:l.variantId,locationId:location.id,quantity:l.quantity,referenceType:"ORDER",referenceId:order.id,expiresAt}});
     }
     await recordGiftUse(tx,gift,{orderId:order.id});
+    if(loyalty?.spend)await activity(tx,loyalty.cardId,order.id+":spend",-loyalty.spend,"REWARD",order.id);
     if(totalCents===0||(gift && gift.amount===totalCents)){
       await consumeOrderReservations(order.id,tx);
       await settleGiftOrder(tx,order.id,true);
+      if(loyalty)await settleOrderLoyalty(tx,order,true);
       if(order.discountCode)await tx.discountCode.updateMany({where:{code:order.discountCode},data:{usedCount:{increment:1}}});
       await tx.cartItem.deleteMany({where:{cartId}});
       return tx.order.update({where:{id:order.id},data:{status:"PAID",paidAt:new Date()},include:{items:true}});
@@ -140,6 +155,7 @@ export async function releaseOrderReservations(orderId: string) {
       await tx.inventoryReservation.update({ where: { id: r.id }, data: { status: "RELEASED" } });
     }
     await settleGiftOrder(tx,orderId,false);
+    // Loyalty reservations are released only after a terminal, verified provider status.
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
@@ -174,7 +190,7 @@ export async function applyMollieStatus(payment: MolliePayment) {
     const mapped = mapPaymentStatus(payment.status);
     await tx.payment.update({ where: { id: local.id }, data: { status: mapped, method: payment.method ?? null, raw: payment as unknown as Prisma.InputJsonValue } });
     if (payment.status === "paid" && local.order.status === "PENDING_PAYMENT") {
-      await consumeOrderReservations(local.orderId, tx); await settleGiftOrder(tx,local.orderId,true); becamePaid=true;
+      await consumeOrderReservations(local.orderId, tx); await settleGiftOrder(tx,local.orderId,true); if(local.order.loyaltyCardId)await settleOrderLoyalty(tx,local.order,true); becamePaid=true;
       await tx.order.update({ where: { id: local.orderId }, data: { status: "PAID", paidAt: new Date() } });
       if(local.order.discountCode) await tx.discountCode.updateMany({where:{code:local.order.discountCode},data:{usedCount:{increment:1}}});
       if (local.order.cartId) await tx.cartItem.deleteMany({ where: { cartId: local.order.cartId } });
@@ -185,10 +201,12 @@ export async function applyMollieStatus(payment: MolliePayment) {
         await tx.inventoryReservation.update({ where: { id: r.id }, data: { status: payment.status === "expired" ? "EXPIRED" : "RELEASED" } });
       }
       await settleGiftOrder(tx,local.orderId,false);
+      if(local.order.loyaltyCardId)await settleOrderLoyalty(tx,local.order,false);
       await tx.order.update({ where: { id: local.orderId }, data: { status: payment.status === "expired" ? "PAYMENT_EXPIRED" : "PAYMENT_FAILED" } });
     }
     return tx.order.findUnique({ where: { id: local.orderId } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if(order?.loyaltyCardId)scheduleWalletSync(order.loyaltyCardId);
   if (becamePaid && order) {
     await notifyPaidOrder(order.id);
   }

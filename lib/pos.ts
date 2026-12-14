@@ -3,6 +3,9 @@ import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
 import { syncPosSaleToBillit } from "@/lib/billit";
 import { claimGift, recordGiftUse, refundPosGift } from "@/lib/gift-cards";
+import {activity,prepareLoyalty,returnLoyalty,normalizeCard,validCardCode} from "@/lib/loyalty";
+import {splitDiscount} from "@/lib/loyalty-rules";
+import {scheduleWalletSync} from "@/lib/google-wallet";
 import { lineAmounts, MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 type ManualSaleItem = { manual: true; priceCents: number; taxRateId: string; description?: string; quantity: number };
@@ -27,13 +30,21 @@ function makeReturnNumber() {
 
 export async function createPosSale(input: {
   userId: string;
+  requestKey?: string;
   items: SaleItem[];
   paymentMethod: PosPaymentMethod;
   cashReceived?: number | null;
   note?: string | null;
   giftCode?: string;
   expectedGiftCents?: number;
+  loyaltyCode?: string;
+  redeemLoyalty?: boolean;
+  expectedLoyaltyCents?: number;
 }) {
+  if(input.requestKey){
+    const previous=await prisma.posSale.findUnique({where:{requestKey:input.requestKey},include:{items:true}});
+    if(previous){if(previous.userId!==input.userId)throw new Error("Ongeldige verkoopaanvraag.");return previous}
+  }
   if (!input.items.length) throw new Error("De kassamand is leeg.");
 
   const grouped = new Map<string, number>();
@@ -110,6 +121,21 @@ export async function createPosSale(input: {
       taxTotalCents += taxCents;
     }
     if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > MAX_SALE_CENTS) throw new Error("Het verkoopbedrag is ongeldig of te hoog.");
+    let loyalty=null;
+    if(input.redeemLoyalty&&input.giftCode)throw new Error("Combineer een puntenbeloning niet met een cadeaubon.");
+    if(input.redeemLoyalty&&!input.loyaltyCode)throw new Error("Scan eerst de klantenkaart.");
+    if(input.loyaltyCode){
+      const code=normalizeCard(input.loyaltyCode);
+      if(!validCardCode(code))throw new Error("Ongeldige klantenkaart.");
+      const card=await tx.loyaltyCard.findUnique({where:{cardCode:code}});
+      if(!card?.active||!card.verifiedAt)throw new Error("Klantenkaart niet actief.");
+      loyalty=await prepareLoyalty(tx,card.id,totalCents,!!input.redeemLoyalty,input.expectedLoyaltyCents);
+    }
+    if(loyalty?.discount){
+      const discounted=splitDiscount(lines.map(l=>l.lineTotalCents),loyalty.discount);taxTotalCents=0;
+      lines.forEach((l,i)=>{l.lineTotalCents=discounted[i];l.taxCents=Math.round(l.lineTotalCents*l.taxPercentage/(100+l.taxPercentage));l.netCents=l.lineTotalCents-l.taxCents;taxTotalCents+=l.taxCents});
+      totalCents-=loyalty.discount;
+    }
     const gift=await claimGift(tx,input.giftCode,totalCents,input.expectedGiftCents);
     const giftPaidCents=gift?.amount??0;
     const remainingCents=totalCents-giftPaidCents;
@@ -121,8 +147,8 @@ export async function createPosSale(input: {
 
     const sale = await tx.posSale.create({
       data: {
-        saleNumber: makeSaleNumber(), userId: input.userId, locationId: location.id, paymentMethod, giftPaidCents,
-        netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
+        saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId: location.id, paymentMethod, giftPaidCents,
+        ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
         cashReceived: cashReceivedCents == null ? null : money(cashReceivedCents),
         changeDue: changeDueCents == null ? null : money(changeDueCents), note: input.note?.trim() || null,
         items: { create: lines.map((l) => ({
@@ -135,6 +161,10 @@ export async function createPosSale(input: {
     });
 
     await recordGiftUse(tx,gift,{posSaleId:sale.id});
+    if(loyalty){
+      await activity(tx,loyalty.cardId,sale.id+":spend",-loyalty.spend,"REWARD",sale.id,input.userId);
+      await activity(tx,loyalty.cardId,sale.id+":earn",loyalty.earn,"POS_EARN",sale.id,input.userId);
+    }
 
     for (const l of lines) {
       if (!l.variantId || !l.trackInventory || !l.stockId || l.stockAfter == null) continue;
@@ -153,6 +183,7 @@ export async function createPosSale(input: {
     return sale;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
+  if(sale.loyaltyCardId)scheduleWalletSync(sale.loyaltyCardId);
   await syncPosSaleToBillit(sale.id).catch((error) => console.error("Billit POS sync mislukt:", error));
   return sale;
 }
@@ -165,14 +196,15 @@ export async function createPosReturn(input: {
 }) {
   if (!input.items.length) throw new Error("Selecteer minstens één artikel voor retour.");
 
-  return prisma.$transaction(async (tx) => {
+  let walletCardId:string|null=null;
+  const result=await prisma.$transaction(async (tx) => {
     const sale = await tx.posSale.findUnique({
       where: { id: input.saleId },
       include: { items: { include: { returnItems: true } }, returns: true },
     });
     if (!sale || sale.status === "VOIDED") throw new Error("Kassaverkoop niet gevonden.");
 
-    let totalCents = 0;
+    let totalCents = 0, grossReturned=0;
     const returnLines: Array<{ saleItemId: string; variantId: string | null; quantity: number; unitCents: number; lineCents: number; restock: boolean }> = [];
     const seen=new Set<string>();
     for (const requested of input.items) {
@@ -184,11 +216,15 @@ export async function createPosReturn(input: {
       const alreadyReturned = item.returnItems.reduce((sum, r) => sum + r.quantity, 0);
       if (alreadyReturned + requested.quantity > item.quantity) throw new Error(`Te veel retour voor ${item.productName}.`);
       const unitCents = cents(item.unitPrice);
-      const lineCents = unitCents * requested.quantity;
+      const originalNet=cents(item.lineTotal);
+      const lineCents = Math.round(originalNet*(alreadyReturned+requested.quantity)/item.quantity)-Math.round(originalNet*alreadyReturned/item.quantity);
+      grossReturned+=unitCents*requested.quantity;
       totalCents += lineCents;
       returnLines.push({ saleItemId: item.id, variantId: item.variantId, quantity: requested.quantity, unitCents, lineCents, restock: Boolean(requested.restock && item.variantId) });
     }
 
+    const previousGross=sale.items.reduce((n,i)=>n+cents(i.unitPrice)*i.returnItems.reduce((sum,r)=>sum+r.quantity,0),0);
+    const previousNet=sale.returns.reduce((n,r)=>n+cents(r.total),0);
     const giftRefundCents=sale.giftPaidCents>0?await refundPosGift(tx,sale.id,totalCents):0;
     const posReturn = await tx.posReturn.create({
       data: {
@@ -198,6 +234,7 @@ export async function createPosReturn(input: {
       include: { items: true },
     });
 
+    if(sale.loyaltyCardId){walletCardId=sale.loyaltyCardId;await returnLoyalty(tx,sale,posReturn.id,previousGross,previousGross+grossReturned,previousNet,previousNet+totalCents);}
     for (const r of returnLines) {
       if (!r.restock || !r.variantId) continue;
       const restockVariant = await tx.productVariant.findUnique({ where: { id: r.variantId }, select: { trackInventory: true } });
@@ -218,4 +255,6 @@ export async function createPosReturn(input: {
     await tx.auditLog.create({ data: { userId: input.userId, action: "POS_RETURN_CREATED", entityType: "PosReturn", entityId: posReturn.id, metadata: { returnNumber: posReturn.returnNumber, saleNumber: sale.saleNumber, total: (totalCents / 100).toFixed(2) } } });
     return posReturn;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if(walletCardId)scheduleWalletSync(walletCardId);
+  return result;
 }

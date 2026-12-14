@@ -12,6 +12,7 @@ Module._load=function(request:string,...args:any[]){
 const {createPendingOrder,applyMollieStatus}=require("../lib/orders") as typeof import("../lib/orders");
 Module._load=originalLoad;
 let voucher:any,order:any,use:any,payment:any,cartDeleted:boolean;
+let loyalty={id:"loyalty",customerId:"customer",points:150,verifiedAt:new Date(),active:true};let ledger=new Map<string,any>();
 const patch=(obj:any,data:any)=>{for(const [k,v] of Object.entries(data) as any){if(v&&typeof v==="object"&&"increment" in v)obj[k]+=v.increment;else if(v&&typeof v==="object"&&"decrement" in v)obj[k]-=v.decrement;else obj[k]=v;}return{...obj};};
 function reset(balance:number){voucher={id:"gift",balanceCents:balance,reservedCents:0,status:"ACTIVE",expiresAt:new Date(Date.now()+86400000)};order=null;use=null;payment=null;cartDeleted=false;}
 const tx:any={
@@ -25,6 +26,9 @@ const tx:any={
   findUnique:async({include}:any)=>({...order,...(include?{payments:payment?[payment]:[]}: {})})
  },
  cartItem:{deleteMany:async()=>{cartDeleted=true;}},
+ loyaltyCard:{findUnique:async()=>({...loyalty}),updateMany:async({where,data}:any)=>{if(loyalty.points<where.points.gte)return{count:0};loyalty.points+=data.points.increment;return{count:1}},update:async({data}:any)=>{loyalty.points+=data.points.increment;return {...loyalty}}},
+ loyaltySettings:{findUnique:async()=>({enabled:true,pointsPerEuro:1,rewardPoints:100,rewardCents:500})},
+ loyaltyActivity:{findUnique:async({where}:any)=>ledger.get(where.key),create:async({data}:any)=>{ledger.set(data.key,data);return data}},
  giftCard:{
   findUnique:async()=>({...voucher}),findUniqueOrThrow:async()=>({...voucher}),
   updateMany:async({where,data}:any)=>{if(where.balanceCents!==voucher.balanceCents||where.reservedCents!==voucher.reservedCents)return{count:0};patch(voucher,data);return{count:1};},
@@ -63,4 +67,18 @@ test("webshop: confirmed canceled payment releases gift and does not complete or
  const remote={id:"mp",status:"canceled" as const,metadata:{orderId:"order"},amount:{currency:"EUR",value:"20.00"}};
  await applyMollieStatus(remote);
  assert.equal(order.status,"PAYMENT_FAILED");assert.equal(voucher.reservedCents,0);assert.equal(voucher.balanceCents,1000);assert.equal(use.status,"RELEASED");assert.equal(cartDeleted,false);
+});
+
+test("webshop: loyalty reward reserves then awards exactly once on confirmed payment",async()=>{
+ reset(0);loyalty.points=150;ledger.clear();const result=await createPendingOrder("customer","cart",{fulfillmentMethod:"PICKUP",loyaltyCardId:"loyalty",redeemLoyalty:true,expectedLoyaltyCents:500});
+ assert.equal(String(result.total),"25");assert.equal(loyalty.points,50);
+ const remote={id:"mp",status:"paid" as const,metadata:{orderId:"order"},amount:{currency:"EUR",value:"25.00"}};
+ await applyMollieStatus(remote);await applyMollieStatus(remote);
+ assert.equal(loyalty.points,75);assert.equal(ledger.size,2);
+});
+test("webshop: canceled checkout releases points, no earn",async()=>{
+ reset(0);loyalty.points=150;ledger.clear();
+ await createPendingOrder("customer","cart",{fulfillmentMethod:"PICKUP",loyaltyCardId:"loyalty",redeemLoyalty:true,expectedLoyaltyCents:500});
+ await applyMollieStatus({id:"mp",status:"canceled" as const,metadata:{orderId:"order"},amount:{currency:"EUR",value:"25.00"}});
+ assert.equal(loyalty.points,150);assert.equal(ledger.size,2);
 });

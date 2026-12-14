@@ -19,6 +19,8 @@ let inventoryUpdates: any[];
 let movements: any[];
 let voucher: any={id:"voucher",status:"ACTIVE",expiresAt:new Date(Date.now()+86400000),balanceCents:5000,reservedCents:0};
 let giftUse:any;
+let card={id:"card",cardCode:"B4L-0123456789ABCDEF",active:true,verifiedAt:new Date(),points:150};
+let pointLog=new Map<string,any>();
 
 const tx = {
   inventoryLocation: { findFirst: async () => ({ id: "store" }) },
@@ -32,6 +34,9 @@ const tx = {
   posSale: { create: async ({data}: any) => { saved = data; return { id:"sale", saleNumber:data.saleNumber }; } },
   inventoryMovement: { create: async (v: any) => { movements.push(v); } },
   auditLog: { create: async () => ({}) },
+  loyaltyCard:{findUnique:async()=>({...card}),updateMany:async({where,data}:any)=>{if(card.points<where.points.gte)return{count:0};card.points+=data.points.increment;return{count:1}},update:async({data}:any)=>{card.points+=data.points.increment;return{...card}}},
+  loyaltySettings:{findUnique:async()=>({enabled:true,pointsPerEuro:1,rewardPoints:100,rewardCents:500})},
+  loyaltyActivity:{findUnique:async({where}:any)=>pointLog.get(where.key),create:async({data}:any)=>{pointLog.set(data.key,data);return data}},
   giftCard:{
    findUnique:async()=>({...voucher}),
    findUniqueOrThrow:async()=>({...voucher}),
@@ -92,4 +97,11 @@ test("partial gift plus cash calculates change from the remaining amount",async(
  assert.equal(saved.giftPaidCents,500);
  assert.equal(String(saved.changeDue),"2.15");
  assert.equal(voucher.balanceCents,0);
+});
+
+test("POS reward reduces actual price and VAT, then awards points atomically",async()=>{
+ card.points=150;pointLog.clear();
+ await createPosSale({userId:"cashier",items:[{variantId:"known",quantity:2}],paymentMethod:"CARD",loyaltyCode:card.cardCode,redeemLoyalty:true,expectedLoyaltyCents:500});
+ assert.equal(saved.loyaltyDiscountCents,500);assert.equal(saved.loyaltySpendPoints,100);assert.equal(saved.loyaltyEarnPoints,20);
+ assert.equal(String(saved.total),"20");assert.equal(String(saved.taxTotal),"3.47");assert.equal(card.points,70);assert.equal(pointLog.size,2);
 });

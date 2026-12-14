@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
+import { mailSettings } from "@/lib/newsletter";
 
 function State({ ok, text }: { ok: boolean; text: string }) {
   return <span className={ok ? "status-ok" : "status-warn"}>{ok ? "✓" : "!"} {text}</span>;
@@ -13,7 +14,13 @@ export default async function SystemPage() {
   let dbOk = false;
   try { await prisma.$queryRaw`SELECT 1`; dbOk = true; } catch {}
 
-  const appUrl = process.env.APP_URL || "";
+  let newsletterDb=false,newsletterMail=false;
+  try {
+    await Promise.all([prisma.newsletterSubscriber.count(),prisma.newsletterCampaign.count(),prisma.newsletterDelivery.count()]);
+    newsletterDb=true;
+  } catch {}
+  try{mailSettings();newsletterMail=true}catch{}
+  const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "";
   const productionUrl = /^https:\/\//i.test(appUrl) && !/localhost|127\.0\.0\.1/i.test(appUrl);
   const dbUrl = process.env.DATABASE_URL || "";
   const serverlessPool = /:6543\//.test(dbUrl) && /pgbouncer=true/i.test(dbUrl);
@@ -24,6 +31,8 @@ export default async function SystemPage() {
     ["AUTH_SECRET", Boolean(process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 32), "sessiebeveiliging"],
     ["Mollie", Boolean(mollieKey), mollieKey.startsWith("live_") ? "LIVE key ingesteld" : mollieKey ? "test key ingesteld" : "niet ingesteld"],
     ["Resend", Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM), process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? "e-mail geconfigureerd" : "niet volledig ingesteld"],
+    ["Nieuwsbrief database", newsletterDb, newsletterDb ? "tabellen bereikbaar" : "controleer migratie 20261214120000_newsletter en databaserechten (NL-DB)"],
+    ["Nieuwsbrief e-mail", newsletterMail, newsletterMail ? "instellingen aanwezig; testmail nodig" : "controleer RESEND_API_KEY, EMAIL_FROM en APP_URL (NL-CONFIG)"],
     ["Supabase Storage", Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_STORAGE_BUCKET), "productfoto-opslag"],
     ["APP_URL", Boolean(appUrl), appUrl || "niet ingesteld"],
     ["Productie-URL", productionUrl, productionUrl ? "HTTPS en niet lokaal" : "nog lokaal of niet-HTTPS"],

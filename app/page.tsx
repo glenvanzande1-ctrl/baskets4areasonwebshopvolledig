@@ -118,6 +118,7 @@ export default async function StoreHome() {
           </div>
         </section>
 
+        <section className="loyalty-home"><div><span className="eyebrow">Spaar bij elke aankoop</span><h2>Jouw digitale klantenkaart</h2><p>Verzamel punten in de winkel en online. Bewaar je kaart op je telefoon.</p></div><a className="btn" href="/klantenkaart">Mijn klantenkaart →</a></section>
         <NewsletterSignup />
         <section className="shop-bottom-grid">
           <div className="shop-service-card">

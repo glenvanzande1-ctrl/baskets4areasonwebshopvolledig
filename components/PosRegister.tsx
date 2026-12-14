@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {splitDiscount,earnedPoints} from "@/lib/loyalty-rules";
 import { keypadValue, lineAmounts, parseManualCents, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 type SearchResult = {
@@ -33,11 +34,22 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   const [error, setError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD">("CARD");
   const [cashReceived, setCashReceived] = useState("");
+  const [loyaltyCode,setLoyaltyCode]=useState("");
+  const [loyalty,setLoyalty]=useState<{code:string;name:string;points:number;rewardPoints:number;rewardCents:number;pointsPerEuro:number}|null>(null);
+  const [redeemLoyalty,setRedeemLoyalty]=useState(false),[loyaltyChecking,setLoyaltyChecking]=useState(false);
+  async function checkLoyalty(raw=loyaltyCode){
+    if(!raw.trim()||busy||loyaltyChecking)return;
+    setLoyaltyChecking(true);setError("");setLoyalty(null);setRedeemLoyalty(false);
+    try{const r=await fetch("/api/pos/loyalty",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:raw})});const d=await r.json();if(!r.ok)throw new Error(d.error);setLoyalty(d);setLoyaltyCode(d.code)}
+    catch(e){setError(e instanceof Error?e.message:"Kaart niet gevonden.")}finally{setLoyaltyChecking(false)}
+  }
+  function clearLoyalty(){setLoyalty(null);setLoyaltyCode("");setRedeemLoyalty(false);setCashReceived("")}
   const [giftCode,setGiftCode]=useState("");
   const [giftBalance,setGiftBalance]=useState<number|null>(null);
   const [giftChecking,setGiftChecking]=useState(false);
   async function checkGift(){
     if(!giftCode.trim()||giftChecking||busy)return;
+    setRedeemLoyalty(false);
     setGiftChecking(true);setError("");setGiftBalance(null);
     try{
       const response=await fetch("/api/gift-cards/balance",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:giftCode,source:"POS"})});
@@ -49,6 +61,8 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const saleLock = useRef(false);
+  const saleRequestKey=useRef<string|null>(null);
+  const pendingRequest=useRef<Record<string,unknown>|null>(null);
   const scanLock = useRef(false);
   const [searching, setSearching] = useState(false);
   const [manualAmount, setManualAmount] = useState("");
@@ -80,18 +94,20 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   }, [query, busy, quickMode]);
 
   const totalCents = useMemo(() => cart.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0), [cart]);
-  const total = totalCents / 100;
-  const giftPaidCents=Math.min(giftBalance??0,totalCents);
-  const dueCents=totalCents-giftPaidCents;
+  const loyaltyDiscount=redeemLoyalty&&loyalty&&totalCents>=loyalty.rewardCents&&!giftCode.trim()?loyalty.rewardCents:0;
+  const total = (totalCents-loyaltyDiscount) / 100;
+  const giftPaidCents=Math.min(giftBalance??0,totalCents-loyaltyDiscount);
+  const dueCents=totalCents-loyaltyDiscount-giftPaidCents;
   const giftOnly=giftPaidCents>0&&dueCents===0;
   const taxRows = useMemo(() => {
     const map = new Map<number, number>();
-    for (const item of cart) {
-      const { taxCents } = lineAmounts(Math.round(item.price * 100), item.quantity, item.tax);
+    const values=splitDiscount(cart.map(i=>Math.round(i.price*100)*i.quantity),loyaltyDiscount);
+    for (const [index,item] of cart.entries()) {
+      const taxCents=Math.round(values[index]*item.tax/(100+item.tax));
       map.set(item.tax, (map.get(item.tax) ?? 0) + taxCents);
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([rate, amount]) => [rate, amount / 100] as const);
-  }, [cart]);
+  }, [cart,loyaltyDiscount]);
   const cashCents = /^\d+(?:[,.]\d{0,2})?$/.test(cashReceived.trim()) ? Math.round(Number(cashReceived.replace(",", ".")) * 100) : NaN;
   const validCash = Number.isSafeInteger(cashCents) && cashCents >= dueCents && cashCents <= MAX_SALE_CENTS;
   const changeDue = paymentMethod === "CASH" && validCash ? (cashCents - dueCents) / 100 : 0;
@@ -222,6 +238,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     const q = query.trim();
     if (!q || scanLock.current || saleLock.current || quickMode) return;
+    if(/^B4L-/i.test(q)){setQuery("");setLoyaltyCode(q.toUpperCase());await checkLoyalty(q);focusScanner();return;}
     scanLock.current = true;
     setSearching(true);
     lastAutoScan.current = q;
@@ -264,33 +281,33 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   }
 
   async function completeSale() {
-    if (saleLock.current || scanLock.current || quickMode || manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)) return;
+    if (saleLock.current || scanLock.current || quickMode || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
     setError("");
     try {
       const cashValue = cashCents / 100;
-      const response = await fetch("/api/pos/sales", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      saleRequestKey.current??=crypto.randomUUID();
+      pendingRequest.current??={
+          requestKey:saleRequestKey.current,
           items: cart.map((line) => line.manual
             ? { manual: true, ...line.manual, quantity: line.quantity }
             : { variantId: line.id, quantity: line.quantity }),
           paymentMethod:giftOnly?"GIFT_CARD":paymentMethod,
+          loyaltyCode:loyalty?.code,redeemLoyalty:!!loyaltyDiscount,expectedLoyaltyCents:loyaltyDiscount||undefined,
           giftCode:giftPaidCents>0?giftCode:undefined,expectedGiftCents:giftPaidCents>0?giftPaidCents:undefined,
           cashReceived: !giftOnly&&paymentMethod === "CASH" ? cashValue : null,
-        }),
-      });
+        };
+      const response=await fetch("/api/pos/sales",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingRequest.current)});
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Verkoop opslaan mislukt.");
+      if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;}throw new Error(data.error || "Verkoop opslaan mislukt.");}
       setCart([]);
-      setCashReceived("");clearGift();
+      setCashReceived("");clearGift();clearLoyalty();
       window.location.href = `/pos/receipt/${data.saleNumber}?print=1`;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
-      if(giftCode.trim())setGiftBalance(null);
+      setError(pendingRequest.current?"Verkoopstatus onzeker. Klik opnieuw op dezelfde verkoop afronden, ook als je winkelmand gewijzigd is.":e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
+      if(!pendingRequest.current&&giftCode.trim())setGiftBalance(null);
       saleLock.current = false;
       setBusy(false);
       focusScanner();
@@ -345,7 +362,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
           ))}
           <button className="pos-reset-sale" type="button" disabled={!cart.length || busy} onClick={() => {
             if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
-            setCart([]); setError(""); clearGift(); setManualAmount(""); setManualName(""); focusScanner();
+            if(pendingRequest.current){setError("Controleer eerst de vorige verkoop.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); setManualAmount(""); setManualName(""); focusScanner();
           }}>Winkelmand wissen</button>
         </div>
       </section>
@@ -380,10 +397,12 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
       <aside className="pos-checkout pos-checkout--revamp">
         <div className="pos-checkout-card">
           <div className="pos-section-head"><h2>Afrekenen</h2><span>{giftOnly?"Cadeaubon":paymentMethod === "CARD" ? "Kaartbetaling" : "Cashbetaling"}</span></div>
+          <div className="loyalty-pos"><label>Klantenkaart</label><div className="gift-code-row"><input className="input" placeholder="Scan B4L-… of typ code" value={loyaltyCode} disabled={busy||loyaltyChecking} onChange={e=>{setLoyaltyCode(e.target.value.toUpperCase());setLoyalty(null);setRedeemLoyalty(false)}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();checkLoyalty()}}}/><button type="button" className="btn secondary" disabled={busy||loyaltyChecking||!loyaltyCode.trim()} onClick={()=>checkLoyalty()}>Zoeken</button></div>{loyalty&&<><p><strong>{loyalty.name}</strong> · {loyalty.points} punten</p><p>Deze verkoop: +{earnedPoints(totalCents-loyaltyDiscount,loyalty.pointsPerEuro)} punten</p><label className="loyalty-check"><input type="checkbox" checked={redeemLoyalty} disabled={busy||loyalty.points<loyalty.rewardPoints||totalCents<loyalty.rewardCents||!!giftCode.trim()} onChange={e=>{setRedeemLoyalty(e.target.checked);setCashReceived("")}}/> {loyalty.rewardPoints} punten inwisselen voor {euro(loyalty.rewardCents/100)}</label>{redeemLoyalty&&!loyaltyDiscount&&<p className="error">De beloning kan niet op deze mand worden toegepast.</p>}</>}{loyaltyCode&&<button type="button" className="text-btn" onClick={clearLoyalty} disabled={busy}>Kaart verwijderen</button>}</div>
+          {loyaltyDiscount>0&&<div className="pos-tax"><span>Puntenkorting</span><strong>− {euro(loyaltyDiscount/100)}</strong></div>}
           <div className="pos-total"><span>Totaal</span><strong>{euro(total)}</strong></div>
           {taxRows.map(([rate, amount]) => <div className="pos-tax" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
 
-          <div className="gift-checkout-pos"><label>Cadeauboncode</label><div className="gift-code-row"><input className="input" placeholder="B4A-GC-…" value={giftCode} disabled={busy||giftChecking} onChange={e=>{setGiftCode(e.target.value.toUpperCase());setGiftBalance(null);setCashReceived("");}}/><button className="btn secondary" type="button" disabled={busy||giftChecking||!giftCode.trim()} onClick={checkGift}>{giftChecking?"…":"Toepassen"}</button></div>{giftBalance!==null&&<div className="gift-applied"><p>Saldo: {euro(giftBalance/100)}</p><p>Cadeaubon: − {euro(giftPaidCents/100)}</p><p>Nog te betalen: <strong>{euro(dueCents/100)}</strong></p><button className="text-btn" type="button" disabled={busy} onClick={clearGift}>Verwijderen</button></div>}</div>
+          <div className="gift-checkout-pos"><label>Cadeauboncode</label><div className="gift-code-row"><input className="input" placeholder="B4A-GC-…" value={giftCode} disabled={busy||giftChecking} onChange={e=>{setGiftCode(e.target.value.toUpperCase());setGiftBalance(null);setRedeemLoyalty(false);setCashReceived("");}}/><button className="btn secondary" type="button" disabled={busy||giftChecking||!giftCode.trim()} onClick={checkGift}>{giftChecking?"…":"Toepassen"}</button></div>{giftBalance!==null&&<div className="gift-applied"><p>Saldo: {euro(giftBalance/100)}</p><p>Cadeaubon: − {euro(giftPaidCents/100)}</p><p>Nog te betalen: <strong>{euro(dueCents/100)}</strong></p><button className="text-btn" type="button" disabled={busy} onClick={clearGift}>Verwijderen</button></div>}</div>
           {!giftOnly&&<div className="pos-payments">
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>Kaart</button>
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
@@ -400,8 +419,8 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
           {manualCents && <p className="muted pos-pending-amount">Voeg het vrije bedrag eerst toe of wis het.</p>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || searching || giftChecking || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)} onClick={completeSale}>
-            {busy ? "Bezig…" : `Verkoop afronden · ${euro(dueCents/100)}`}
+          <button className="btn pos-complete" type="button" disabled={busy || searching || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
+            {busy ? "Bezig…" : pendingRequest.current?"Zelfde verkoop opnieuw controleren":`Verkoop afronden · ${euro(dueCents/100)}`}
           </button>
         </div>
       </aside>

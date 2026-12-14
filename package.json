@@ -16,7 +16,8 @@
     "db:studio": "prisma studio",
     "test:pos": "node --import tsx --test scripts/pos-amounts.test.ts scripts/pos-sale.test.ts",
     "test:gift": "node --import tsx --test scripts/gift-cards.test.ts scripts/gift-payment.test.ts scripts/gift-order.test.ts",
-    "test:newsletter": "node --import tsx --test scripts/newsletter.test.ts"
+    "test:newsletter": "node --import tsx --test scripts/newsletter.test.ts scripts/newsletter-signup.test.ts",
+    "test:loyalty": "node --import tsx --test scripts/loyalty.test.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",

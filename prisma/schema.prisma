@@ -366,6 +366,11 @@ model Order {
   discountTotal     Decimal           @default(0) @db.Decimal(10, 2)
   shippingTotal     Decimal           @default(0) @db.Decimal(10, 2)
   discountCode      String?
+  loyaltyCardId     String?
+  loyaltyEarnPoints Int               @default(0)
+  loyaltySpendPoints Int              @default(0)
+  loyaltyDiscountCents Int            @default(0)
+  loyaltyCard       LoyaltyCard?      @relation(fields: [loyaltyCardId], references: [id], onDelete: Restrict)
   giftPaidCents     Int               @default(0)
   checkoutKey       String?           @unique
   shippingStreet    String?
@@ -429,6 +434,7 @@ model Payment {
 model PosSale {
   id            String           @id @default(cuid())
   saleNumber    String           @unique
+  requestKey    String?          @unique
   userId        String
   locationId    String
   status        PosSaleStatus    @default(COMPLETED)
@@ -437,6 +443,11 @@ model PosSale {
   netTotal      Decimal          @db.Decimal(10, 2)
   taxTotal      Decimal          @db.Decimal(10, 2)
   total         Decimal          @db.Decimal(10, 2)
+  loyaltyCardId String?
+  loyaltyEarnPoints Int @default(0)
+  loyaltySpendPoints Int @default(0)
+  loyaltyDiscountCents Int @default(0)
+  loyaltyCard LoyaltyCard? @relation(fields: [loyaltyCardId], references: [id], onDelete: Restrict)
   giftPaidCents Int              @default(0)
   cashReceived  Decimal?         @db.Decimal(10, 2)
   changeDue     Decimal?         @db.Decimal(10, 2)
@@ -706,4 +717,49 @@ model NewsletterDelivery {
   subscriber NewsletterSubscriber @relation(fields:[subscriberId], references:[id], onDelete:Restrict)
   @@unique([campaignId, subscriberId])
   @@index([campaignId, status])
+}
+
+model LoyaltySettings {
+  id String @id @default("default")
+  enabled Boolean @default(true)
+  pointsPerEuro Int @default(1)
+  rewardPoints Int @default(100)
+  rewardCents Int @default(500)
+  updatedAt DateTime @updatedAt
+}
+
+model LoyaltyCard {
+  id String @id @default(cuid())
+  email String @unique
+  name String
+  customerId String? @unique
+  cardCode String @unique
+  webToken String @unique
+  points Int @default(0)
+  active Boolean @default(false)
+  verifiedAt DateTime?
+  confirmationHash String? @unique
+  confirmationExpiresAt DateTime?
+  lastRequestedAt DateTime?
+  walletCreatedAt DateTime?
+  walletSyncPending Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  activities LoyaltyActivity[]
+  orders Order[]
+  sales PosSale[]
+  @@index([lastRequestedAt])
+}
+
+model LoyaltyActivity {
+  id String @id @default(cuid())
+  cardId String
+  key String @unique
+  delta Int
+  reason String
+  sourceId String?
+  staffId String?
+  createdAt DateTime @default(now())
+  card LoyaltyCard @relation(fields:[cardId], references:[id], onDelete:Restrict)
+  @@index([cardId, createdAt])
 }

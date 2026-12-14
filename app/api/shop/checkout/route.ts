@@ -5,10 +5,11 @@ import { readCart } from "@/lib/cart";
 import { createPendingOrder, notifyPaidOrder, applyMollieStatus } from "@/lib/orders";
 import { createMolliePayment, getMolliePayment } from "@/lib/mollie";
 import { prisma } from "@/lib/db";
+import {scheduleWalletSync} from "@/lib/google-wallet";
 import { isGiftCode } from "@/lib/gift-cards";
 const schema=z.object({
  fulfillmentMethod:z.enum(["PICKUP","DELIVERY"]).default("PICKUP"),
- discountCode:z.string().max(100).optional(),giftCode:z.string().max(100).optional(),expectedGiftCents:z.number().int().nonnegative().optional(),checkoutKey:z.string().uuid().optional(),
+ discountCode:z.string().max(100).optional(),giftCode:z.string().max(100).optional(),expectedGiftCents:z.number().int().nonnegative().optional(),checkoutKey:z.string().uuid().optional(),redeemLoyalty:z.boolean().optional(),expectedLoyaltyCents:z.number().int().positive().optional(),
  shipping:z.object({street:z.string(),houseNumber:z.string(),box:z.string().optional(),postalCode:z.string(),city:z.string(),country:z.string().optional()}).optional()
 });
 export async function POST(req:Request){
@@ -23,7 +24,9 @@ export async function POST(req:Request){
   if(previous){if(previous.customerId!==session.customerId)throw new Error("Ongeldige afrekenaanvraag.");order=previous;}
   else{
    const cart=await readCart();if(!cart||!cart.items.length)throw new Error("Je winkelmand is leeg.");
-   order=await createPendingOrder(session.customerId,cart.id,options);
+   const card=await prisma.loyaltyCard.findUnique({where:{customerId:session.customerId},select:{id:true,active:true}});
+   order=await createPendingOrder(session.customerId,cart.id,{...options,loyaltyCardId:card?.active?card.id:undefined});
+   if(order.loyaltyCardId)scheduleWalletSync(order.loyaltyCardId);
   }
   const statusUrl=`/bestelling/${encodeURIComponent(order.orderNumber)}`;
   if(order.paidAt){await notifyPaidOrder(order.id);return NextResponse.json({checkoutUrl:statusUrl,orderNumber:order.orderNumber});}

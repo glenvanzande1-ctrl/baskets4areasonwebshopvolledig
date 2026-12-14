@@ -5,10 +5,16 @@ import {campaignSchema,newsletterHtml,escapeHtml, type CampaignContent} from "@/
 export const token=()=>randomBytes(32).toString("hex");
 export const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const validToken=(s:unknown):s is string=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
+export type SignupErrorCode="NL-CONFIG"|"NL-DB"|"NL-MAIL"|"NL-WAIT";
+export class NewsletterSignupError extends Error {
+ constructor(public readonly code:SignupErrorCode,public readonly detail:string){super(detail);this.name="NewsletterSignupError"}
+}
 export function mailSettings(){
- const key=process.env.RESEND_API_KEY, from=process.env.NEWSLETTER_FROM||process.env.EMAIL_FROM, raw=process.env.APP_URL;
- if(!key||!from||!raw)throw new Error("Stel RESEND_API_KEY, EMAIL_FROM en APP_URL in.");
- const url=new URL(raw);if(url.protocol!=="https:"&&!(process.env.NODE_ENV!=="production"&&url.protocol==="http:"))throw new Error("APP_URL moet HTTPS gebruiken.");
+ const key=process.env.RESEND_API_KEY?.trim(), from=(process.env.NEWSLETTER_FROM||process.env.EMAIL_FROM)?.trim(), raw=(process.env.APP_URL||process.env.NEXT_PUBLIC_APP_URL)?.trim();
+ if(!key||!from||!raw)throw new NewsletterSignupError("NL-CONFIG","Ontbrekende nieuwsbriefconfiguratie: "+[!key&&"RESEND_API_KEY",!from&&"EMAIL_FROM",!raw&&"APP_URL"].filter(Boolean).join(", "));
+ let url:URL;
+ try{url=new URL(raw)}catch{throw new NewsletterSignupError("NL-CONFIG","APP_URL is geen geldige URL.")}
+ if(url.username||url.password||url.search||url.hash||(url.protocol!=="https:"&&!(process.env.NODE_ENV!=="production"&&url.protocol==="http:")))throw new NewsletterSignupError("NL-CONFIG","APP_URL moet een geldige HTTPS-webshop-URL zijn.");
  return {key,from,base:url.origin};
 }
 async function provider(path:string,body:unknown,id:string){
@@ -16,20 +22,49 @@ async function provider(path:string,body:unknown,id:string){
  return fetch("https://api.resend.com/"+path,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
 }
 export async function subscribe(email:string){
- const {from,base}=mailSettings();const secret=token(),now=new Date();
- const created=await prisma.$transaction(async tx=>{
-  const old=await tx.newsletterSubscriber.findUnique({where:{email}});
-  if(old?.status==="ACTIVE"||(old?.confirmationRequestedAt&&now.getTime()-old.confirmationRequestedAt.getTime()<900000))return false;
-  const recent=await tx.newsletterSubscriber.count({where:{confirmationRequestedAt:{gte:new Date(now.getTime()-3600000)}}});
-  if(recent>=100)return false;
-  const data={confirmTokenHash:hash(secret),confirmExpiresAt:new Date(now.getTime()+48*3600000),confirmationRequestedAt:now};
-  await tx.newsletterSubscriber.upsert({where:{email},create:{email,unsubscribeToken:token(),...data},update:data});
-  return true;
- },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ const {from,base}=mailSettings();const secret=token(),now=new Date(),digest=hash(secret);
+ let created=false;
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   created=await prisma.$transaction(async tx=>{
+    const old=await tx.newsletterSubscriber.findUnique({where:{email}});
+    if(old?.status==="ACTIVE")return false;
+    if(old?.confirmationRequestedAt&&now.getTime()-old.confirmationRequestedAt.getTime()<900000){
+     if(!old.confirmTokenHash)throw new NewsletterSignupError("NL-WAIT","Vorige bevestigingsmail is mislukt; wacht maximaal 15 minuten voor een nieuwe poging.");
+     return false;
+    }
+    const recent=await tx.newsletterSubscriber.count({where:{confirmationRequestedAt:{gte:new Date(now.getTime()-3600000)}}});
+    if(recent>=100)throw new NewsletterSignupError("NL-WAIT","Tijdelijke inschrijflimiet bereikt.");
+    const data={confirmTokenHash:digest,confirmExpiresAt:new Date(now.getTime()+48*3600000),confirmationRequestedAt:now};
+    await tx.newsletterSubscriber.upsert({where:{email},create:{email,unsubscribeToken:token(),...data},update:data});
+    return true;
+   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+   break;
+  }catch(e){
+   if(e instanceof NewsletterSignupError)throw e;
+   const code=e instanceof Prisma.PrismaClientKnownRequestError?e.code:"onbekend";
+   if((code==="P2034"||code==="P2002")&&attempt<2)continue;
+   throw new NewsletterSignupError("NL-DB","Databasebewerking mislukt: "+code);
+  }
+ }
  if(!created)return;
  const url=base+"/nieuwsbrief/bevestigen?token="+secret;
- const r=await provider("emails",{from,to:[email],subject:"Bevestig je inschrijving bij Baskets4areason",html:'<p>Je vroeg aan om onze nieuwsbrief te ontvangen.</p><p><a href="'+escapeHtml(url)+'">Bevestig mijn inschrijving</a></p><p>Deze link is 48 uur geldig. Niet aangevraagd? Negeer deze mail.</p>'},"newsletter-confirm-"+hash(secret));
- if(!r.ok)throw new Error("Bevestigingsmail kon niet worden verzonden.");
+ let response:Response;
+ try{
+  response=await provider("emails",{from,to:[email],subject:"Bevestig je inschrijving bij Baskets4areason",html:'<p>Je vroeg aan om onze nieuwsbrief te ontvangen.</p><p><a href="'+escapeHtml(url)+'">Bevestig mijn inschrijving</a></p><p>Deze link is 48 uur geldig. Niet aangevraagd? Negeer deze mail.</p>'},"newsletter-confirm-"+digest);
+ }catch{
+  // Network timeout may mean the email WAS sent. Preserve its valid token.
+  throw new NewsletterSignupError("NL-MAIL","Geen antwoord van de mailprovider; controleer de verzendstatus.");
+ }
+ if(!response.ok){
+  // Clear a rejected confirmation token, but retain the last attempt timestamp
+  // so abuse limits stay effective and the next retry doesn't report success.
+  if(response.status>=400&&response.status<500&&response.status!==408&&response.status!==409){
+   try{await prisma.newsletterSubscriber.updateMany({where:{email,confirmTokenHash:digest},data:{confirmTokenHash:null,confirmExpiresAt:null}})}
+   catch{throw new NewsletterSignupError("NL-DB","Bijwerken van mislukte bevestiging mislukt.")}
+  }
+  throw new NewsletterSignupError("NL-MAIL","Mailprovider antwoordde HTTP "+response.status+".");
+ }
 }
 export async function confirm(secret:string){
  if(!validToken(secret))return false;
