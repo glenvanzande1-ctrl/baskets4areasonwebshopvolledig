@@ -2,11 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { createPosSale } from "@/lib/pos";
+import { MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 const schema = z.object({
-  items: z.array(z.object({ variantId: z.string().min(1), quantity: z.number().int().positive() })).min(1),
+  items: z.array(z.union([
+    z.object({ variantId: z.string().min(1), quantity: z.number().int().positive().max(MAX_QUANTITY) }).strict(),
+    z.object({
+      manual: z.literal(true),
+      priceCents: z.number().int().positive().max(MAX_MANUAL_CENTS),
+      taxRateId: z.string().min(1),
+      description: z.string().trim().max(160).optional(),
+      quantity: z.number().int().positive().max(MAX_QUANTITY),
+    }).strict(),
+  ])).min(1).max(500),
   paymentMethod: z.enum(["CASH", "CARD"]),
-  cashReceived: z.number().nonnegative().optional().nullable(),
+  cashReceived: z.number().finite().nonnegative().max(MAX_SALE_CENTS / 100).optional().nullable(),
   note: z.string().max(300).optional().nullable(),
 });
 

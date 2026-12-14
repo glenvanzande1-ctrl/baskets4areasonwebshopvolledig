@@ -2,6 +2,10 @@ import { Prisma, PosPaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
 import { syncPosSaleToBillit } from "@/lib/billit";
+import { lineAmounts, MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
+
+type ManualSaleItem = { manual: true; priceCents: number; taxRateId: string; description?: string; quantity: number };
+type SaleItem = { variantId: string; quantity: number } | ManualSaleItem;
 
 function money(cents: number) {
   return new Prisma.Decimal((cents / 100).toFixed(2));
@@ -22,7 +26,7 @@ function makeReturnNumber() {
 
 export async function createPosSale(input: {
   userId: string;
-  items: Array<{ variantId: string; quantity: number }>;
+  items: SaleItem[];
   paymentMethod: PosPaymentMethod;
   cashReceived?: number | null;
   note?: string | null;
@@ -30,9 +34,18 @@ export async function createPosSale(input: {
   if (!input.items.length) throw new Error("De kassamand is leeg.");
 
   const grouped = new Map<string, number>();
+  const manualItems: ManualSaleItem[] = [];
   for (const item of input.items) {
-    if (!item.variantId || !Number.isInteger(item.quantity) || item.quantity <= 0) throw new Error("Ongeldig artikel in de kassamand.");
-    grouped.set(item.variantId, (grouped.get(item.variantId) ?? 0) + item.quantity);
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > MAX_QUANTITY) throw new Error("Ongeldig aantal in de kassamand.");
+    if ("manual" in item) {
+      if (!Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 || item.priceCents > MAX_MANUAL_CENTS || !item.taxRateId || (item.description?.length ?? 0) > 160) throw new Error("Ongeldig vrij artikel.");
+      manualItems.push(item);
+      continue;
+    }
+    if (!item.variantId) throw new Error("Ongeldig artikel in de kassamand.");
+    const quantity = (grouped.get(item.variantId) ?? 0) + item.quantity;
+    if (quantity > MAX_QUANTITY) throw new Error("Te veel stuks van één artikel.");
+    grouped.set(item.variantId, quantity);
   }
 
   const sale = await prisma.$transaction(async (tx) => {
@@ -40,7 +53,7 @@ export async function createPosSale(input: {
     if (!location) throw new Error("Geen actieve voorraadlocatie gevonden.");
 
     const lines: Array<{
-      variantId: string; productName: string; variantLabel: string; sku: string; barcode: string | null;
+      variantId: string | null; productName: string; variantLabel: string; sku: string; barcode: string | null;
       quantity: number; unitPriceCents: number; taxPercentage: number; lineTotalCents: number; netCents: number; taxCents: number;
       stockId: string | null; stockAfter: number | null; trackInventory: boolean;
     }> = [];
@@ -61,9 +74,8 @@ export async function createPosSale(input: {
       if (variant.trackInventory && stock && stock.onHand - stock.reserved < quantity) throw new Error(`Onvoldoende beschikbare voorraad voor ${variant.product.name}.`);
 
       const unitPriceCents = cents(variant.price);
-      const lineTotalCents = unitPriceCents * quantity;
       const taxPercentage = Number(variant.taxRate.percentage);
-      const taxCents = Math.round(lineTotalCents * taxPercentage / (100 + taxPercentage));
+      const { lineTotalCents, taxCents } = lineAmounts(unitPriceCents, quantity, taxPercentage);
       const stockAfter = stock ? stock.onHand - quantity : null;
 
       lines.push({
@@ -75,6 +87,26 @@ export async function createPosSale(input: {
       taxTotalCents += taxCents;
     }
 
+    // Free lines are sale snapshots, not catalog products or inventory records.
+    const manualTaxIds = [...new Set(manualItems.map((item) => item.taxRateId))];
+    const taxRates = manualTaxIds.length ? await tx.taxRate.findMany({
+      where: { id: { in: manualTaxIds }, active: true },
+    }) : [];
+    const taxById = new Map(taxRates.map((rate) => [rate.id, Number(rate.percentage)]));
+    for (const item of manualItems) {
+      const taxPercentage = taxById.get(item.taxRateId);
+      if (taxPercentage === undefined || !Number.isFinite(taxPercentage) || taxPercentage < 0 || taxPercentage > 100) throw new Error("Kies een geldig actief BTW-tarief.");
+      const { lineTotalCents, taxCents, netCents } = lineAmounts(item.priceCents, item.quantity, taxPercentage);
+      lines.push({
+        variantId: null, productName: item.description?.trim() || "Vrij artikel",
+        variantLabel: "Vrije verkoop", sku: `POSFREE-BTW-${taxPercentage}`, barcode: null,
+        quantity: item.quantity, unitPriceCents: item.priceCents, taxPercentage, lineTotalCents,
+        netCents, taxCents, stockId: null, stockAfter: null, trackInventory: false,
+      });
+      totalCents += lineTotalCents;
+      taxTotalCents += taxCents;
+    }
+    if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > MAX_SALE_CENTS) throw new Error("Het verkoopbedrag is ongeldig of te hoog.");
     const cashReceivedCents = input.paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
     if (input.paymentMethod === "CASH" && (cashReceivedCents ?? 0) < totalCents) throw new Error("Het ontvangen cashbedrag is lager dan het totaal.");
     const changeDueCents = input.paymentMethod === "CASH" ? (cashReceivedCents! - totalCents) : null;
@@ -95,7 +127,7 @@ export async function createPosSale(input: {
     });
 
     for (const l of lines) {
-      if (!l.trackInventory || !l.stockId || l.stockAfter == null) continue;
+      if (!l.variantId || !l.trackInventory || !l.stockId || l.stockAfter == null) continue;
       await tx.inventoryStock.update({ where: { id: l.stockId }, data: { onHand: l.stockAfter } });
       await tx.inventoryMovement.create({
         data: {
@@ -141,7 +173,7 @@ export async function createPosReturn(input: {
       const unitCents = cents(item.unitPrice);
       const lineCents = unitCents * requested.quantity;
       totalCents += lineCents;
-      returnLines.push({ saleItemId: item.id, variantId: item.variantId, quantity: requested.quantity, unitCents, lineCents, restock: requested.restock });
+      returnLines.push({ saleItemId: item.id, variantId: item.variantId, quantity: requested.quantity, unitCents, lineCents, restock: Boolean(requested.restock && item.variantId) });
     }
 
     const posReturn = await tx.posReturn.create({

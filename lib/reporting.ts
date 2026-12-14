@@ -137,7 +137,7 @@ export async function getReport(period: ReportPeriod) {
       saleGrossAfterReturns += gross;
       posGross += gross; posTax += tax; posNet += net;
       if (soldQty > 0) {
-        addProduct(item.variantId ?? item.sku, `${item.productName}${item.variantLabel ? ` · ${item.variantLabel}` : ""}`, soldQty, gross);
+        addProduct(item.variantId ?? (item.sku.startsWith("POSFREE-BTW-") ? `${item.sku}:${item.productName}` : item.sku), `${item.productName}${item.variantLabel ? ` · ${item.variantLabel}` : ""}`, soldQty, gross);
         addTax(taxRate, gross, net, tax);
       }
     }

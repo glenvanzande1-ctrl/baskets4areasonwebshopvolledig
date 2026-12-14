@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { keypadValue, lineAmounts, parseManualCents, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 type SearchResult = {
   id: string;
@@ -14,18 +15,17 @@ type SearchResult = {
   unlimited?: boolean;
 };
 
-type CartLine = SearchResult & { quantity: number };
+type CartLine = SearchResult & { quantity: number; manual?: { taxRateId: string; priceCents: number; description: string } };
 type QuickTax = { id: string; name: string; percentage: number };
 type QuickCategory = { id: string; name: string };
-type QuickMode = "barcode" | "manual" | null;
-
-const QUICK_AMOUNTS = [5, 10, 15, 20, 25, 50];
+type QuickMode = "barcode" | null;
+const KEYS = ["7", "8", "9", "⌫", "4", "5", "6", "C", "1", "2", "3", ",", "0", "00"];
 
 function euro(value: number) {
   return new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(value);
 }
 
-export default function PosRegister() {
+export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -34,6 +34,14 @@ export default function PosRegister() {
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD">("CARD");
   const [cashReceived, setCashReceived] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const saleLock = useRef(false);
+  const scanLock = useRef(false);
+  const [searching, setSearching] = useState(false);
+  const [manualAmount, setManualAmount] = useState("");
+  const [manualName, setManualName] = useState("");
+  const [manualTaxId, setManualTaxId] = useState("");
+  const manualCents = parseManualCents(manualAmount);
+  const manualTax = taxRates.find((t) => t.id === manualTaxId);
   const autoScanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAutoScan = useRef("");
 
@@ -50,50 +58,26 @@ export default function PosRegister() {
   const [quickLoading, setQuickLoading] = useState(false);
 
   useEffect(() => {
-    if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
+    if (busy || quickMode) return;
     const candidate = query.trim();
-    if (!candidate || candidate === lastAutoScan.current) return;
+    if (!/^\d{6,32}$/.test(candidate) || candidate === lastAutoScan.current) return;
+    autoScanTimer.current = setTimeout(() => { void search(true); }, 140);
+    return () => { if (autoScanTimer.current) clearTimeout(autoScanTimer.current); };
+  }, [query, busy, quickMode]);
 
-    const looksLikeBarcode = /^\d{6,32}$/.test(candidate);
-    if (!looksLikeBarcode) return;
-
-    autoScanTimer.current = setTimeout(async () => {
-      lastAutoScan.current = candidate;
-      try {
-        const response = await fetch(`/api/pos/search?q=${encodeURIComponent(candidate)}`);
-        const data = await response.json();
-        if (!response.ok) {
-          setError(data.error || "Scannen mislukt.");
-          return;
-        }
-        const rows = (data.results || []) as SearchResult[];
-        const exact = data.exact ? rows.find((r) => r.id === data.exact) : null;
-        if (exact) {
-          addItem(exact);
-        } else {
-          await openQuickProduct(candidate);
-        }
-      } catch {
-        setError("Barcode kon niet automatisch verwerkt worden.");
-      }
-    }, 140);
-
-    return () => {
-      if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
-    };
-  }, [query]);
-
-  const total = useMemo(() => cart.reduce((sum, item) => sum + item.price * item.quantity, 0), [cart]);
+  const totalCents = useMemo(() => cart.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0), [cart]);
+  const total = totalCents / 100;
   const taxRows = useMemo(() => {
     const map = new Map<number, number>();
     for (const item of cart) {
-      const gross = item.price * item.quantity;
-      const tax = gross * item.tax / (100 + item.tax);
-      map.set(item.tax, (map.get(item.tax) ?? 0) + tax);
+      const { taxCents } = lineAmounts(Math.round(item.price * 100), item.quantity, item.tax);
+      map.set(item.tax, (map.get(item.tax) ?? 0) + taxCents);
     }
-    return [...map.entries()].sort((a, b) => a[0] - b[0]);
+    return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([rate, amount]) => [rate, amount / 100] as const);
   }, [cart]);
-  const changeDue = paymentMethod === "CASH" ? Math.max(0, (Number(cashReceived.replace(",", ".")) || 0) - total) : 0;
+  const cashCents = /^\d+(?:[,.]\d{0,2})?$/.test(cashReceived.trim()) ? Math.round(Number(cashReceived.replace(",", ".")) * 100) : NaN;
+  const validCash = Number.isSafeInteger(cashCents) && cashCents >= totalCents && cashCents <= MAX_SALE_CENTS;
+  const changeDue = paymentMethod === "CASH" && validCash ? (cashCents - totalCents) / 100 : 0;
 
   function focusScanner() {
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -137,21 +121,20 @@ export default function PosRegister() {
     }
   }
 
-  async function openManualProduct(amount?: number) {
-    setQuickMode("manual");
-    setQuickBarcode(null);
-    resetQuickForm();
-    if (typeof amount === "number") setQuickPrice(String(amount).replace(".", ","));
-    setResults([]);
+  function addManualItem() {
+    if (saleLock.current || busy || quickMode || !manualCents || !manualTax) return;
+    const description = manualName.trim() || "Vrij artikel";
+    const line: CartLine = {
+      id: `manual-${crypto.randomUUID()}`, productName: description, label: "Vrije verkoop",
+      sku: "", barcode: null, price: manualCents / 100, tax: manualTax.percentage,
+      quantity: 1, available: MAX_QUANTITY, unlimited: true,
+      manual: { priceCents: manualCents, taxRateId: manualTax.id, description },
+    };
+    setCart(current => [...current, line]);
+    setManualAmount("");
+    setManualName("");
     setError("");
-    try {
-      await loadQuickMeta();
-    } catch (e) {
-      setQuickMode(null);
-      setQuickLoading(false);
-      setError(e instanceof Error ? e.message : "Productgegevens laden mislukt.");
-      focusScanner();
-    }
+    focusScanner();
   }
 
   function closeQuickProduct() {
@@ -165,12 +148,12 @@ export default function PosRegister() {
   }
 
   function addItem(item: SearchResult, quantity = 1) {
-    if (quantity <= 0) return;
+    if (saleLock.current || quantity <= 0) return;
     setError("");
     setCart((current) => {
       const existing = current.find((line) => line.id === item.id);
       const nextQty = (existing?.quantity ?? 0) + quantity;
-      if (!item.unlimited && nextQty > item.available) {
+      if (nextQty > MAX_QUANTITY || (!item.unlimited && nextQty > item.available)) {
         setError(`Niet genoeg beschikbare voorraad voor ${item.productName}.`);
         return current;
       }
@@ -185,9 +168,9 @@ export default function PosRegister() {
 
   async function saveQuickProduct(e: FormEvent) {
     e.preventDefault();
-    if (!quickTaxRateId) return;
+    if (!quickTaxRateId || !quickBarcode || saleLock.current) return;
     const qty = Math.max(1, Number.parseInt(quickQuantity || "1", 10) || 1);
-    const internalBarcode = quickBarcode || `POSFREE-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const internalBarcode = quickBarcode;
     setQuickBusy(true);
     setError("");
     try {
@@ -219,28 +202,42 @@ export default function PosRegister() {
   }
 
   async function search(autoAddExact = false) {
+    if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     const q = query.trim();
-    if (!q) return;
+    if (!q || scanLock.current || saleLock.current || quickMode) return;
+    scanLock.current = true;
+    setSearching(true);
+    lastAutoScan.current = q;
     setError("");
-    const response = await fetch(`/api/pos/search?q=${encodeURIComponent(q)}`);
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data.error || "Zoeken mislukt.");
-      return;
-    }
-    setResults(data.results || []);
-    if (autoAddExact && data.exact) {
-      const exact = (data.results as SearchResult[]).find((r) => r.id === data.exact);
-      if (exact) addItem(exact);
+    try {
+      const response = await fetch(`/api/pos/search?q=${encodeURIComponent(q)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Zoeken mislukt.");
+      const rows = (data.results || []) as SearchResult[];
+      setResults(rows);
+      if (autoAddExact && data.exact) {
+        const exact = rows.find((r) => r.id === data.exact);
+        if (exact) addItem(exact);
+      } else if (autoAddExact && /^\d{6,32}$/.test(q)) {
+        await openQuickProduct(q);
+      } else if (!rows.length) {
+        setError("Geen producten gevonden.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Zoeken mislukt.");
+    } finally {
+      scanLock.current = false;
+      setSearching(false);
     }
   }
 
   function changeQty(id: string, delta: number) {
+    if (saleLock.current) return;
     setCart((current) => current.flatMap((line) => {
       if (line.id !== id) return [line];
       const next = line.quantity + delta;
       if (next <= 0) return [];
-      if (!line.unlimited && next > line.available) {
+      if (next > MAX_QUANTITY || (!line.unlimited && next > line.available)) {
         setError(`Maximaal ${line.available} beschikbaar voor ${line.productName}.`);
         return [line];
       }
@@ -250,16 +247,20 @@ export default function PosRegister() {
   }
 
   async function completeSale() {
-    if (!cart.length) return;
+    if (saleLock.current || scanLock.current || quickMode || manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (paymentMethod === "CASH" && !validCash)) return;
+    saleLock.current = true;
+    if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
     setError("");
     try {
-      const cashValue = Number(cashReceived.replace(",", "."));
+      const cashValue = cashCents / 100;
       const response = await fetch("/api/pos/sales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: cart.map((line) => ({ variantId: line.id, quantity: line.quantity })),
+          items: cart.map((line) => line.manual
+            ? { manual: true, ...line.manual, quantity: line.quantity }
+            : { variantId: line.id, quantity: line.quantity }),
           paymentMethod,
           cashReceived: paymentMethod === "CASH" ? cashValue : null,
         }),
@@ -271,24 +272,17 @@ export default function PosRegister() {
       window.location.href = `/pos/receipt/${data.saleNumber}?print=1`;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
+      saleLock.current = false;
       setBusy(false);
       focusScanner();
     }
   }
 
   return (
-    <div className="pos-register pos-register--revamp">
+    <div className="pos-register pos-register--revamp pos-register--keypad">
       <section className="pos-left">
         <div className="pos-workspace-card">
-          <div className="pos-search-header">
-            <div>
-              <span className="eyebrow">Kassa invoer</span>
-              <h2>Scan of verkoop meteen</h2>
-              <p className="muted">Scan een barcode, zoek een bestaand product of voeg meteen een vrij kassa-item toe.</p>
-            </div>
-            <button className="btn secondary" type="button" onClick={() => openManualProduct()}>+ Vrij item</button>
-          </div>
-
+          <div className="pos-search-header"><h2>Product toevoegen</h2></div>
           <form className="pos-searchbar pos-searchbar--hero" onSubmit={(e) => { e.preventDefault(); search(true); }}>
             <input
               ref={inputRef}
@@ -297,31 +291,18 @@ export default function PosRegister() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Scan barcode of zoek product…"
               autoFocus
+              disabled={busy}
               autoComplete="off"
             />
-            <button className="btn" type="submit">Zoeken</button>
+            <button className="btn" type="submit" disabled={busy || searching}>{searching ? "Zoeken…" : "Zoeken"}</button>
           </form>
 
-          <div className="pos-shortcuts-row">
-            <button className="pos-shortcut-tile" type="button" onClick={() => openManualProduct(10)}>
-              <strong>Vrij item</strong>
-              <span>Snel toevoegen met manuele prijs</span>
-            </button>
-            <button className="pos-shortcut-tile" type="button" onClick={() => openManualProduct(25)}>
-              <strong>Snel bedrag</strong>
-              <span>Open vrije verkoop met ingevulde prijs</span>
-            </button>
-            <button className="pos-shortcut-tile" type="button" onClick={() => search(false)}>
-              <strong>Resultaten tonen</strong>
-              <span>Toon overeenkomende producten</span>
-            </button>
-          </div>
         </div>
 
         {results.length > 0 && (
           <div className="pos-results pos-results--cards">
             {results.map((item) => (
-              <button key={item.id} className="pos-result" type="button" onClick={() => addItem(item)} disabled={!item.unlimited && item.available <= 0}>
+              <button key={item.id} className="pos-result" type="button" onClick={() => addItem(item)} disabled={busy || (!item.unlimited && item.available <= 0)}>
                 <span><strong>{item.productName}</strong><small>{item.label} · {item.sku}{item.barcode ? ` · ${item.barcode}` : ""}</small></span>
                 <span><strong>{euro(item.price)}</strong><small>{item.unlimited ? "Onbeperkt beschikbaar" : `${item.available} beschikbaar`}</small></span>
               </button>
@@ -331,19 +312,50 @@ export default function PosRegister() {
 
         <div className="pos-cart pos-cart--card">
           <div className="pos-section-head"><h2>Actieve verkoop</h2><span>{cart.reduce((s, i) => s + i.quantity, 0)} artikel(en)</span></div>
-          {!cart.length ? <div className="empty-state">Scan een barcode, zoek een product of kies voor <strong>Vrij item</strong>.</div> : cart.map((line) => (
+          {!cart.length ? <div className="empty-state">Scan een barcode, zoek een product of voeg een vrij bedrag toe.</div> : cart.map((line) => (
             <div className="pos-line" key={line.id}>
               <div><strong>{line.productName}</strong><small>{line.label} · BTW {line.tax}%</small></div>
               <div className="pos-qty">
-                <button type="button" onClick={() => changeQty(line.id, -1)}>−</button>
+                <button type="button" aria-label="Aantal verminderen" disabled={busy} onClick={() => changeQty(line.id, -1)}>−</button>
                 <strong>{line.quantity}</strong>
-                <button type="button" onClick={() => changeQty(line.id, 1)}>+</button>
+                <button type="button" aria-label="Aantal verhogen" disabled={busy} onClick={() => changeQty(line.id, 1)}>+</button>
               </div>
               <strong>{euro(line.price * line.quantity)}</strong>
-              <button className="text-btn danger" type="button" onClick={() => setCart((c) => c.filter((x) => x.id !== line.id))}>Verwijder</button>
+              <button className="text-btn danger" type="button" disabled={busy} onClick={() => setCart((c) => c.filter((x) => x.id !== line.id))}>Verwijder</button>
             </div>
           ))}
+          <button className="pos-reset-sale" type="button" disabled={!cart.length || busy} onClick={() => {
+            if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
+            setCart([]); setError(""); setCashReceived(""); setManualAmount(""); setManualName(""); focusScanner();
+          }}>Winkelmand wissen</button>
         </div>
+      </section>
+
+      <section className="pos-side-card pos-keypad-card" aria-label="Vrije verkoop">
+        <h2>Vrije verkoop</h2>
+        <label className="pos-keypad-display">
+          Bedrag incl. BTW
+          <span><span aria-hidden="true">€</span><input aria-label="Vrij bedrag inclusief BTW" type="text" inputMode="decimal" value={manualAmount}
+            placeholder="0,00" disabled={busy} onChange={(e) => {
+              const value = e.target.value.replace(".", ",");
+              if (/^\d{0,6}(?:,\d{0,2})?$/.test(value)) setManualAmount(value.startsWith(",") ? "0" + value : value);
+            }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addManualItem(); } }}/></span>
+        </label>
+        <div className="pos-keypad-taxes">
+          <span>BTW-tarief</span>
+          <div role="group" aria-label="BTW-tarief">
+            {taxRates.map(t => <button key={t.id} type="button" disabled={busy} className={manualTaxId === t.id ? "active" : ""} aria-pressed={manualTaxId === t.id} onClick={() => setManualTaxId(t.id)}>{t.percentage}%</button>)}
+          </div>
+          {!taxRates.length && <small className="error">Geen actieve BTW-tarieven beschikbaar.</small>}
+        </div>
+        <label className="pos-free-label">Omschrijving (optioneel)
+          <input className="input" placeholder="Vrij artikel" maxLength={160} value={manualName} disabled={busy} onChange={e => setManualName(e.target.value)}/>
+        </label>
+        <div className="pos-keypad-grid">
+          {KEYS.map(key => <button key={key} type="button" disabled={busy} aria-label={key === "⌫" ? "Laatste cijfer wissen" : key === "C" ? "Bedrag wissen" : key} className={key === "C" || key === "⌫" ? "pos-key-action" : key === "00" ? "pos-key-double" : ""} onClick={() => setManualAmount(current => keypadValue(current, key))}>{key}</button>)}
+          <button className="pos-key-add" type="button" disabled={busy || !manualCents || !manualTax} aria-label="Bedrag toevoegen" onClick={addManualItem}>+</button>
+        </div>
+        <button className="btn pos-manual-add" type="button" disabled={busy || !manualCents || !manualTax} onClick={addManualItem}>Toevoegen{manualCents ? ` · ${euro(manualCents / 100)}` : ""}</button>
       </section>
 
       <aside className="pos-checkout pos-checkout--revamp">
@@ -353,36 +365,24 @@ export default function PosRegister() {
           {taxRows.map(([rate, amount]) => <div className="pos-tax" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
 
           <div className="pos-payments">
-            <button type="button" className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>Kaart</button>
-            <button type="button" className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
+            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>Kaart</button>
+            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
           </div>
 
           {paymentMethod === "CASH" && (
             <div className="cash-box">
               <label>Ontvangen bedrag
-                <input className="input" inputMode="decimal" value={cashReceived} onChange={(e) => setCashReceived(e.target.value)} placeholder="0,00" />
+                <input className="input" inputMode="decimal" value={cashReceived} disabled={busy} onChange={(e) => setCashReceived(e.target.value)} placeholder="0,00" />
               </label>
               <div className="change-row"><span>Terug te geven</span><strong>{euro(changeDue)}</strong></div>
             </div>
           )}
 
-          {error && <p className="error">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || !cart.length || (paymentMethod === "CASH" && (Number(cashReceived.replace(",", ".")) || 0) < total)} onClick={completeSale}>
+          {manualCents && <p className="muted pos-pending-amount">Voeg het vrije bedrag eerst toe of wis het.</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="btn pos-complete" type="button" disabled={busy || searching || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (paymentMethod === "CASH" && !validCash)} onClick={completeSale}>
             {busy ? "Bezig…" : `Verkoop afronden · ${euro(total)}`}
           </button>
-          <button className="btn secondary pos-clear" type="button" disabled={!cart.length || busy} onClick={() => { setCart([]); setError(""); setCashReceived(""); focusScanner(); }}>Winkelmand wissen</button>
-        </div>
-
-        <div className="pos-side-card">
-          <div className="pos-section-head"><h3>Snelle vrije verkoop</h3><span>iPad-vriendelijk</span></div>
-          <p className="muted">Gebruik deze sneltoetsen als je een nieuw product nog niet in het systeem hebt staan.</p>
-          <div className="pos-amount-grid">
-            {QUICK_AMOUNTS.map((amount) => (
-              <button key={amount} type="button" className="pos-amount-chip" onClick={() => openManualProduct(amount)}>
-                {euro(amount)}
-              </button>
-            ))}
-          </div>
         </div>
       </aside>
 
@@ -391,9 +391,9 @@ export default function PosRegister() {
           <form className="pos-quick-modal" onSubmit={saveQuickProduct}>
             <div className="pos-quick-head">
               <div>
-                <span className="eyebrow">{quickMode === "barcode" ? "Onbekende barcode" : "Vrije verkoop"}</span>
-                <h2 id="quick-product-title">{quickMode === "barcode" ? "Snel product toevoegen" : "Vrij kassa-item toevoegen"}</h2>
-                {quickBarcode ? <code>{quickBarcode}</code> : <p className="muted">Geen barcode nodig. Er wordt automatisch een interne code aangemaakt.</p>}
+                <span className="eyebrow">Onbekende barcode</span>
+                <h2 id="quick-product-title">Snel product toevoegen</h2>
+                {quickBarcode && <code>{quickBarcode}</code>}
               </div>
               <button className="pos-quick-close" type="button" onClick={closeQuickProduct} aria-label="Sluiten">×</button>
             </div>
@@ -416,14 +416,6 @@ export default function PosRegister() {
                     {quickTaxRates.map((t) => <option key={t.id} value={t.id}>{t.percentage}% · {t.name}</option>)}
                   </select>
                 </label>
-              </div>
-
-              <div className="pos-amount-grid pos-amount-grid--compact">
-                {QUICK_AMOUNTS.map((amount) => (
-                  <button key={amount} className="pos-amount-chip" type="button" onClick={() => setQuickPrice(String(amount).replace(".", ","))}>
-                    {euro(amount)}
-                  </button>
-                ))}
               </div>
 
               <label>Categorie <span className="muted">(optioneel)</span>

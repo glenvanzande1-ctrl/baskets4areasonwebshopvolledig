@@ -445,3 +445,92 @@ button, input, select, textarea { max-width: 100%; }
   .pos-toolbar{grid-template-columns:1fr}
   .pos-amount-grid,.pos-quick-grid--triple{grid-template-columns:1fr}
 }
+
+/* POS — touch-friendly free-amount keypad. Scoped to /pos. */
+.pos-shell--keypad{padding:14px;background:#f4f1eb}
+.pos-shell--keypad .pos-panel--kassa{max-width:1800px;padding:0;background:transparent;border:0;box-shadow:none}
+.pos-compact-header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;background:#1c1b19;color:#fff;padding:12px 20px;border-radius:16px 16px 0 0}
+.pos-compact-brand{display:flex;align-items:center;gap:18px}
+.pos-compact-brand img{width:128px;height:52px;object-fit:contain}
+.pos-compact-brand h1{font-size:clamp(1.5rem,2.4vw,2rem);margin:0;font-weight:700}
+.pos-compact-stats{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.pos-compact-stats>div{display:grid;gap:4px;min-width:0}
+.pos-compact-stats span{color:#d7b17b;font-size:.73rem;font-weight:700}
+.pos-compact-stats strong{font-size:1.04rem;overflow-wrap:anywhere}
+.pos-compact-account strong{font-size:.85rem}
+.pos-compact-nav{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:6px 12px;background:#292622;border-radius:0 0 16px 16px}
+.pos-compact-nav a{color:#fff;padding:12px 16px;font-weight:700;font-size:.9rem;border-radius:8px;min-height:44px}
+.pos-compact-nav a[aria-current="page"]{color:#241b0e;background:#d7b17b}
+.pos-compact-nav a:hover:not([aria-current]){background:#443b2e}
+.pos-register--keypad{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(255px,.86fr) minmax(260px,.78fr);gap:14px;margin-top:14px;align-items:start}
+.pos-register--keypad .pos-workspace-card,.pos-register--keypad .pos-cart--card,.pos-register--keypad .pos-checkout-card,.pos-register--keypad .pos-side-card{border:1px solid #e4d8c8;border-radius:16px;padding:16px;background:#fff}
+.pos-register--keypad h2{font-size:1.18rem;line-height:1.25;margin:0}
+.pos-register--keypad .pos-section-head{gap:8px;flex-wrap:wrap}
+.pos-register--keypad .pos-section-head>span{font-size:.8rem;color:#6d6256}
+.pos-register--keypad .pos-search-header{margin-bottom:10px}
+.pos-register--keypad .pos-searchbar{display:flex;flex-direction:row;gap:7px}
+.pos-register--keypad .pos-searchbar .scan{min-width:0;min-height:52px;font-size:.95rem;padding:10px;border:1.5px solid #c6b8a6;border-radius:9px}
+.pos-register--keypad .pos-searchbar .btn{min-width:0;min-height:52px;flex-shrink:0;padding:10px 12px}
+.pos-register--keypad .pos-cart--card{margin-top:14px;min-height:210px}
+.pos-register--keypad .pos-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:11px 0}
+.pos-register--keypad .pos-line>div:first-child{overflow-wrap:anywhere}
+.pos-register--keypad .pos-line>strong{grid-column:1;justify-self:start}
+.pos-register--keypad .pos-line>.text-btn{grid-column:2;justify-self:end;min-height:42px}
+.pos-register--keypad .pos-qty{gap:6px}
+.pos-register--keypad .pos-qty button{width:42px;height:42px;font-size:1.2rem}
+.pos-reset-sale{background:transparent;color:#856052;border:none;padding:12px 0;min-height:44px;text-decoration:underline;font-weight:600;cursor:pointer}
+.pos-reset-sale:disabled{opacity:.45;cursor:default}
+.pos-keypad-card{display:grid;gap:12px;position:sticky;top:14px;min-width:0}
+.pos-keypad-display{display:grid;gap:7px;background:#1c1b19;color:#d7b17b;padding:12px;border-radius:10px;font-size:.8rem;font-weight:700}
+.pos-keypad-display>span{display:flex;align-items:center;gap:5px;color:#fff;font-size:1.6rem}
+.pos-keypad-display input{width:100%;min-width:0;max-width:100%;padding:0;border:0;border-radius:3px;background:transparent;color:#fff;font-size:clamp(1.35rem,2.6vw,2rem);font-weight:750;line-height:1.3;text-align:right;font-variant-numeric:tabular-nums}
+.pos-keypad-display input::placeholder{color:#bcb6af}
+.pos-keypad-display input:focus{outline:2px solid #d7b17b;outline-offset:3px}
+.pos-keypad-taxes{display:grid;gap:6px;font-size:.85rem;font-weight:700}
+.pos-keypad-taxes>div{display:flex;gap:6px;flex-wrap:wrap}
+.pos-keypad-taxes button{flex:1;min-width:60px;border:1px solid #d9cbbb;border-radius:8px;background:#fff;min-height:44px;font-weight:750;cursor:pointer}
+.pos-keypad-taxes button.active{background:#e8d8bc;border-color:#a47b43;color:#3f2a0f}
+.pos-free-label{display:grid;gap:5px;font-weight:650;font-size:.83rem}
+.pos-free-label .input{min-height:44px;padding:10px;min-width:0;margin:0}
+.pos-keypad-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.pos-keypad-grid button{min-width:0;min-height:52px;border:1px solid #dbd3c8;border-radius:9px;background:#f8f6f1;color:#211e19;font-size:1.25rem;font-weight:750;cursor:pointer;touch-action:manipulation}
+.pos-keypad-grid button:active{background:#e5d2b2}
+.pos-keypad-grid .pos-key-action{background:#eee7dd;color:#77583c}
+.pos-keypad-grid .pos-key-double{grid-column:span 2}
+.pos-keypad-grid .pos-key-add{background:#e7d3b3;color:#4f3515;border-color:#d1b48b}
+.pos-keypad-grid button:disabled,.pos-keypad-taxes button:disabled{opacity:.45;cursor:not-allowed}
+.pos-register--keypad .pos-manual-add{min-height:48px;width:100%;background:#27231e;color:white}
+.pos-register--keypad .pos-checkout{top:14px;position:sticky;min-width:0}
+.pos-register--keypad .pos-total{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:14px;background:#1c1b19;color:#fff;border:0;border-radius:10px}
+.pos-register--keypad .pos-total>span{font-size:.85rem;color:#d7b17b}
+.pos-register--keypad .pos-total strong{font-size:clamp(1.4rem,3vw,2.4rem);text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pos-register--keypad .pos-payments{margin:14px 0;gap:7px}
+.pos-register--keypad .pay-choice{min-height:58px;padding:10px}
+.pos-register--keypad .pay-choice.active{background:#e8d8bc;color:#3f2a0f;border-color:#a47b43}
+.pos-register--keypad .pos-complete{background:#236e45;color:#fff;min-height:60px;padding:10px;font-weight:800;white-space:normal}
+.pos-register--keypad .pos-complete:disabled,.pos-register--keypad .pos-manual-add:disabled{opacity:.45;cursor:not-allowed}
+.pos-register--keypad button:focus-visible,.pos-compact-nav a:focus-visible{outline:2px solid #a87c40;outline-offset:2px}
+@media(min-width:1350px){
+  .pos-register--keypad .pos-line{grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px}
+  .pos-register--keypad .pos-line>strong,.pos-register--keypad .pos-line>.text-btn{grid-column:auto}
+}
+@media(max-width:980px){
+  .pos-register--keypad{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pos-register--keypad .pos-left{grid-column:1/-1}
+  .pos-register--keypad .pos-keypad-card,.pos-register--keypad .pos-checkout{position:static}
+  .pos-register--keypad .pos-line{grid-template-columns:minmax(0,1fr) auto auto auto}
+  .pos-register--keypad .pos-line>strong,.pos-register--keypad .pos-line>.text-btn{grid-column:auto}
+}
+@media(max-width:600px){
+  .pos-shell--keypad{padding:8px}
+  .pos-compact-header{padding:12px;gap:8px}
+  .pos-compact-brand img{width:105px;height:45px}
+  .pos-compact-stats{gap:10px 18px}
+  .pos-compact-nav{padding:5px}
+  .pos-compact-nav a{padding:12px 10px;font-size:.82rem}
+  .pos-register--keypad{grid-template-columns:minmax(0,1fr)}
+  .pos-register--keypad .pos-line{grid-template-columns:minmax(0,1fr) auto}
+  .pos-register--keypad .pos-line>strong{grid-column:1}
+  .pos-register--keypad .pos-line>.text-btn{grid-column:2}
+  .pos-register--keypad .pos-payments{grid-template-columns:1fr 1fr}
+}
