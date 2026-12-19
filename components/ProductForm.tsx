@@ -224,14 +224,16 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
   }
 
   async function removeProduct() {
-    if (!initial || !confirm("Product definitief verwijderen?")) return;
-    const r = await fetch(`/api/admin/products/${initial.id}`, { method: "DELETE" });
-    if (r.ok) {
-      router.replace("/admin/products?deleted=1");
+    if (!initial || loading || !confirm(`"${initial.name}" definitief verwijderen?\n\nVarianten, foto's, winkelmandregels en voorraadmutaties worden gewist. Bestel- en kassabonnen blijven bewaard; retouren kunnen niet meer automatisch op voorraad worden gezet. Dit kan niet ongedaan worden gemaakt.`)) return;
+    setLoading(true); setError("");
+    try {
+      const r = await fetch(`/api/admin/products/${initial.id}`, { method: "DELETE" });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || "Verwijderen mislukt.");
+      router.replace("/admin/products?deleted=1" + (data.warning ? "&photoCleanup=1" : ""));
       router.refresh();
-    } else {
-      setError("Verwijderen mislukt.");
-    }
+    } catch (e) { setError(e instanceof Error ? e.message : "Verwijderen mislukt."); }
+    finally { setLoading(false); }
   }
 
   return <form onSubmit={submit} className="form-stack">

@@ -94,15 +94,16 @@ export async function normalizeForUpload(file: File): Promise<File> {
   );
 }
 
-export default function ProductImageManager({ productId, initialImages, compact = false, onChange }: { productId: string; initialImages: ProductImage[]; compact?: boolean; onChange?: () => void }) {
+export default function ProductImageManager({ productId, initialImages, compact = false, onChange, onBusyChange }: { productId: string; initialImages: ProductImage[]; compact?: boolean; onChange?: () => void; onBusyChange?: (busy: boolean) => void }) {
   const [images, setImages] = useState([...initialImages].sort((a,b)=>a.sortOrder-b.sortOrder));
   const [busy, setBusy] = useState(false);
+  function operationBusy(value: boolean) { setBusy(value); onBusyChange?.(value); }
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
-    setBusy(true); setError("");
+    operationBusy(true); setError("");
     try {
       for (const original of Array.from(files)) {
         const optimized = await normalizeForUpload(original);
@@ -115,7 +116,7 @@ export default function ProductImageManager({ productId, initialImages, compact 
       }
       if (inputRef.current) inputRef.current.value = "";
     } catch (e:any) { setError(e.message || "Upload mislukt."); }
-    finally { if (inputRef.current) inputRef.current.value = ""; setBusy(false); }
+    finally { if (inputRef.current) inputRef.current.value = ""; operationBusy(false); }
   }
 
   async function saveOrder(next: ProductImage[]) {
@@ -130,21 +131,21 @@ export default function ProductImageManager({ productId, initialImages, compact 
 
   async function makePrimary(index:number) {
     if (index===0) return;
-    setBusy(true); setError("");
+    operationBusy(true); setError("");
     const next=[images[index], ...images.filter((_,i)=>i!==index)];
-    await saveOrder(next); setBusy(false);
+    await saveOrder(next); operationBusy(false);
   }
 
   async function move(index:number, direction:-1|1) {
     const target=index+direction; if(target<0||target>=images.length) return;
-    setBusy(true); setError("");
+    operationBusy(true); setError("");
     const next=[...images]; [next[index],next[target]]=[next[target],next[index]];
-    await saveOrder(next); setBusy(false);
+    await saveOrder(next); operationBusy(false);
   }
 
   async function remove(imageId:string) {
     if(!confirm("Deze productfoto verwijderen?")) return;
-    setBusy(true); setError("");
+    operationBusy(true); setError("");
     try {
       const res=await fetch(`/api/admin/products/${productId}/images/${imageId}`,{method:"DELETE"});
       const data=await res.json().catch(()=>({}));
@@ -152,7 +153,7 @@ export default function ProductImageManager({ productId, initialImages, compact 
       setImages(prev=>prev.filter(x=>x.id!==imageId).map((x,i)=>({...x,sortOrder:i})));
       onChange?.();
     } catch(e) { setError(e instanceof Error ? e.message : "Verwijderen mislukt."); }
-    finally { setBusy(false); }
+    finally { operationBusy(false); }
   }
 
   return <section className="image-manager">

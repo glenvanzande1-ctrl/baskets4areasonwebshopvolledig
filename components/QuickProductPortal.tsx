@@ -130,12 +130,16 @@ function CreateForm({ categories, taxRates, location, onDone, onBusy }: { catego
   </form>;
 }
 
-function EditForm({ product, categories, taxRates, onSaved }: { product: QuickProduct; categories: Category[]; taxRates: Tax[]; onSaved: (text: string) => void }) {
+function EditForm({ product, categories, taxRates, onSaved, onDeleted, onBusy }: { product: QuickProduct; categories: Category[]; taxRates: Tax[]; onSaved: (text: string) => void; onDeleted: (id: string, warning?: string) => void; onBusy: (busy: boolean) => void }) {
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
   const [selected,setSelected] = useState(product.variants[0]?.id ?? "");
+  const [photoBusy,setPhotoBusy] = useState(false);
+  const [deleting,setDeleting] = useState(false);
+  const [deleteError,setDeleteError] = useState("");
+  const deletingRef = useRef(false);
   const variant = product.variants.find(v=>v.id===selected);
   async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); if (busy) return; setBusy(true); setError("");
+    e.preventDefault(); if (busy || deletingRef.current || photoBusy) return; setBusy(true); onBusy(true); setError("");
     const form = new FormData(e.currentTarget);
     try {
       await jsonRequest(`/api/admin/quick-products/${product.id}`, "PATCH", {
@@ -145,21 +149,37 @@ function EditForm({ product, categories, taxRates, onSaved }: { product: QuickPr
       });
       onSaved("Productgegevens opgeslagen.");
     } catch (e) { setError(e instanceof Error ? e.message : "Opslaan mislukt."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusy(false); }
+  }
+  async function removeProduct() {
+    if (busy || photoBusy || deletingRef.current) return;
+    if (!window.confirm(`"${product.name}" definitief verwijderen?\n\nAlle varianten, foto's, winkelmandregels en voorraad (inclusief voorraadmutaties) worden gewist. Eerdere bestellingen en kassabonnen blijven bewaard, maar retouren kunnen niet meer automatisch op voorraad worden gezet. Dit kan niet ongedaan worden gemaakt.`)) return;
+    deletingRef.current=true; setDeleting(true); onBusy(true); setDeleteError("");
+    try {
+      const result = await jsonRequest(`/api/admin/products/${product.id}`, "DELETE", {});
+      onDeleted(product.id, result.warning);
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Product verwijderen mislukt.");
+    } finally { deletingRef.current=false; setDeleting(false); onBusy(false); }
   }
   return <div className="qp-editor">
-    <ProductImageManager key={product.id} productId={product.id} initialImages={product.images} compact onChange={()=>onSaved("Foto’s bijgewerkt.")}/>
+    <fieldset className="qp-photo-fieldset" disabled={busy || deleting}><ProductImageManager key={product.id} productId={product.id} initialImages={product.images} compact onChange={()=>onSaved("Foto’s bijgewerkt.")} onBusyChange={value=>{setPhotoBusy(value);onBusy(value);}}/></fieldset>
     <form className="qp-form" onSubmit={submit}>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || deleting || photoBusy}>
         <ProductFields categories={categories} initial={product}/>
         {product.variants.length>1 && <label>Uitvoering<select className="input" value={selected} onChange={e=>{if(window.confirm("De prijs- en barcodevelden van de huidige uitvoering worden vervangen. Heb je eventuele wijzigingen opgeslagen?"))setSelected(e.target.value);}}>{product.variants.map(v=><option key={v.id} value={v.id}>{v.name} · {v.sku}</option>)}</select></label>}
         {variant && <VariantFields key={variant.id} taxRates={taxRates} variant={variant}/>}
         <label className="qp-check"><input name="active" type="checkbox" defaultChecked={product.active}/> Zichtbaar in webshop en kassa</label>
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn qp-save" disabled={busy}>{busy ? "Opslaan…" : "Wijzigingen opslaan"}</button>
+      <button className="btn qp-save" disabled={busy || deleting || photoBusy}>{busy ? "Opslaan…" : "Wijzigingen opslaan"}</button>
     </form>
     <a className="qp-advanced-link" href={`/admin/products/${product.id}`}>Geavanceerd: varianten, SKU en voorraadinstellingen →</a>
+    <section className="qp-delete-section">
+      <div><h3>Product definitief verwijderen</h3><p>Verwijdert het product uit de webshop en kassa, samen met foto’s, varianten en voorraad. Oude bestel- en kassabonnen blijven bewaard.</p></div>
+      <button className="qp-delete-button" type="button" disabled={busy || photoBusy || deleting} onClick={removeProduct}>{deleting ? "Bezig met verwijderen…" : "Product verwijderen"}</button>
+      {deleteError && <p className="error" role="alert">{deleteError}</p>}
+    </section>
   </div>;
 }
 
@@ -214,25 +234,29 @@ function ProductCard({ product, location, edit, onUpdated }: { product: QuickPro
 export default function QuickProductPortal({ products, categories, taxRates, location }: { products: QuickProduct[]; categories: Category[]; taxRates: Tax[]; location: Location }) {
   const router = useRouter();
   const [panel,setPanel]=useState<string|null>(null),[query,setQuery]=useState(""),[filter,setFilter]=useState("all"),[category,setCategory]=useState(""),[notice,setNotice]=useState("");
-  const selected=products.find(p=>p.id===panel);
+  const [deletedIds,setDeletedIds]=useState<string[]>([]);
+  const [noticeWarning,setNoticeWarning]=useState(false);
+  const currentProducts=products.filter(p=>!deletedIds.includes(p.id));
+  const selected=currentProducts.find(p=>p.id===panel);
   const panelRef=useRef<HTMLElement>(null);
   const [creating,setCreating]=useState(false);
   useEffect(()=>{if(!creating)return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);},[creating]);
   function open(id: string) { if(creating)return; setPanel(id);setNotice("");requestAnimationFrame(()=>panelRef.current?.scrollIntoView({behavior:"smooth",block:"start"})); }
-  function refresh(message: string) { setNotice(message); router.refresh(); }
+  function refresh(message: string) { setNoticeWarning(false);setNotice(message); router.refresh(); }
+  function deleted(id: string, warning?: string) { setDeletedIds(old=>[...old,id]);setPanel(null);setNoticeWarning(!!warning);setNotice(warning || "Product definitief verwijderd.");router.refresh(); }
   function done(id: string, message: string, openEditor: boolean) { setPanel(openEditor?id:null);setFilter("all");setCategory("");setQuery("");refresh(message); }
   const q=query.trim().toLowerCase();
-  const visible=products.filter(p=>(!q||[p.name,p.categoryName,...p.variants.flatMap(v=>[v.sku,v.barcode])].some(val=>val.toLowerCase().includes(q)))&&(!category||p.categoryId===category)&&(
+  const visible=currentProducts.filter(p=>(!q||[p.name,p.categoryName,...p.variants.flatMap(v=>[v.sku,v.barcode])].some(val=>val.toLowerCase().includes(q)))&&(!category||p.categoryId===category)&&(
     filter==="all" || filter==="photos"&&!p.images.length || filter==="stock"&&p.variants.some(v=>v.trackInventory&&available(v)<=v.minStock) || filter==="hidden"&&(!p.active||!p.variants.some(v=>v.active))
   ));
   return <main className="qp-shell">
     <header className="qp-header"><div><a className="qp-back" href="/admin">← Beheer</a><h1>Snel productbeheer</h1><p>Producten, foto’s en voorraad op één plek.</p></div><a className="qp-full" href="/admin/products">Uitgebreid beheer ↗</a></header>
     <div className="qp-toolbar"><button className="btn qp-new" type="button" disabled={creating} onClick={()=>open("new")}>+ Nieuw product</button><a href="/admin/categories" className="btn secondary">Categorieën</a><a href="/admin/inventory" className="btn secondary">Voorraadhistoriek</a></div>
-    {notice&&<p className="qp-notice" role="status">{notice}</p>}
+    {notice&&<p className={noticeWarning?"qp-notice qp-notice-warning":"qp-notice"} role="status">{notice}</p>}
     {panel&&<section className="qp-panel" ref={panelRef}><div className="qp-panel-head"><h2>{panel==="new"?"Nieuw product":selected?.name??"Product laden…"}</h2><button className="btn secondary" type="button" disabled={creating} onClick={()=>setPanel(null)}>Sluiten</button></div>
-      {panel==="new" ? <CreateForm key="new" categories={categories} taxRates={taxRates} location={location} onDone={done} onBusy={setCreating}/> : selected ? <EditForm key={selected.id} product={selected} categories={categories} taxRates={taxRates} onSaved={refresh}/> : <p>Productgegevens ophalen…</p>}
+      {panel==="new" ? <CreateForm key="new" categories={categories} taxRates={taxRates} location={location} onDone={done} onBusy={setCreating}/> : selected ? <EditForm key={selected.id} product={selected} categories={categories} taxRates={taxRates} onSaved={refresh} onDeleted={deleted} onBusy={setCreating}/> : <p>Productgegevens ophalen…</p>}
     </section>}
-    <section className="qp-catalog"><div className="qp-catalog-head"><h2>Mijn producten <span>{products.length}</span></h2>{location&&<small>Voorraadlocatie: {location.name}</small>}</div>
+    <section className="qp-catalog"><div className="qp-catalog-head"><h2>Mijn producten <span>{currentProducts.length}</span></h2>{location&&<small>Voorraadlocatie: {location.name}</small>}</div>
       <div className="qp-filters"><input className="input" aria-label="Zoek product" placeholder="Zoek op naam, SKU of barcode…" value={query} onChange={e=>setQuery(e.target.value)}/><select className="input" aria-label="Filter op categorie" value={category} onChange={e=>setCategory(e.target.value)}><option value="">Alle categorieën</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       <div className="qp-tabs" aria-label="Productfilter">{[["all","Alle producten"],["stock","Lage voorraad"],["photos","Zonder foto"],["hidden","Verborgen"]].map(([value,label])=><button type="button" aria-pressed={filter===value} className={filter===value?"selected":""} key={value} onClick={()=>setFilter(value)}>{label}</button>)}</div>
       {visible.length ? <div className="qp-products">{visible.map(p=><ProductCard key={p.id} product={p} location={location} edit={()=>open(p.id)} onUpdated={refresh}/>)}</div> : <div className="empty-state">Geen producten gevonden.</div>}

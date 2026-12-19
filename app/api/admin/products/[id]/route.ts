@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireManager } from "@/lib/admin";
 import { toSlug } from "@/lib/slug";
+import { deleteProductRecord } from "@/lib/product-deletion";
 import { getStorageAdmin, PRODUCT_IMAGE_BUCKET } from "@/lib/supabase-storage";
 
 const variant = z.object({ id:z.string().optional(), sku:z.string().min(1), barcode:z.string().optional(), color:z.string().optional(), size:z.string().optional(), weightGrams:z.union([z.string(),z.number()]).optional(), price:z.union([z.string(),z.number()]), taxRateId:z.string().min(1), active:z.boolean(), trackInventory:z.boolean().default(false) });
@@ -36,19 +38,35 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id:strin
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id:string }> }) {
-  const session = await requireManager(); if (!session) return NextResponse.json({ error:"Geen toegang." }, { status:403 });
+  const session = await requireManager();
+  if (!session) return NextResponse.json({ error:"Geen toegang." }, { status:403 });
   const { id } = await params;
+  let deleted: { name: string; slug: string; paths: string[] };
   try {
-    const images = await prisma.productImage.findMany({ where:{ productId:id }, select:{ storagePath:true } });
-    const paths = images.map(i=>i.storagePath).filter(Boolean) as string[];
-    if (paths.length) { try { const supabase=getStorageAdmin(); await supabase.storage.from(PRODUCT_IMAGE_BUCKET).remove(paths); } catch {} }
-    const p = await prisma.product.delete({ where:{ id } });
-    await prisma.auditLog.create({ data:{ userId:session.userId, action:"PRODUCT_DELETED", entityType:"Product", entityId:id, metadata:{ name:p.name } } });
-    revalidatePath("/admin/products");
-    revalidatePath("/admin/inventory");
-    revalidatePath("/admin");
-    revalidatePath("/producten");
-    revalidatePath("/");
-    return NextResponse.json({ ok:true });
-  } catch { return NextResponse.json({ error:"Verwijderen mislukt." }, { status:400 }); }
+    deleted = await prisma.$transaction(
+      tx => deleteProductRecord(tx, id, session.userId),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (e: any) {
+    if (e?.message === "NOT_FOUND") return NextResponse.json({ error:"Product niet gevonden. Vernieuw het overzicht." }, { status:404 });
+    if (e?.message === "PRODUCT_IN_USE") return NextResponse.json({ error:"Dit product heeft nog een openstaande bestelling of voorraadreservering. Rond die eerst af of verberg het product tijdelijk." }, { status:409 });
+    if (e?.code === "P2034" || e?.code === "P2003") return NextResponse.json({ error:"Het product is intussen gewijzigd of in gebruik. Vernieuw het overzicht en probeer opnieuw." }, { status:409 });
+    console.error("Product verwijderen mislukt", e);
+    return NextResponse.json({ error:"Product verwijderen mislukt. Er zijn geen foto's uit Storage verwijderd." }, { status:500 });
+  }
+  // Wis afbeeldingen pas nadat de transactie is geslaagd. Bij een blokkering
+  // of databasefout blijven alle productfoto's dus intact.
+  let warning: string | undefined;
+  if (deleted.paths.length) {
+    try {
+      const supabase = getStorageAdmin();
+      const { error } = await supabase.storage.from(PRODUCT_IMAGE_BUCKET).remove(deleted.paths);
+      if (error) throw error;
+    } catch (e) {
+      console.error("Product verwijderd; foto-opruiming mislukt", id, e);
+      warning = "Het product is verwijderd, maar niet alle fotobestanden konden uit de opslag worden gewist. Contacteer de beheerder.";
+    }
+  }
+  for (const path of ["/admin/products","/admin/snel-productbeheer","/admin/inventory","/admin","/producten","/",`/product/${deleted.slug}`]) revalidatePath(path);
+  return NextResponse.json({ ok:true, warning });
 }
