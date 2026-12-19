@@ -34,7 +34,7 @@ async function loadImageSource(file: File): Promise<{ source: CanvasImageSource;
   }
 }
 
-async function normalizeForUpload(file: File): Promise<File> {
+export async function normalizeForUpload(file: File): Promise<File> {
   // Voor de gebruiker geldt geen praktische bestandsgrootte-limiet meer:
   // de originele foto wordt nooit rechtstreeks naar Vercel gestuurd. We openen
   // hem lokaal in de browser en maken er altijd een compacte webshopversie van.
@@ -94,7 +94,7 @@ async function normalizeForUpload(file: File): Promise<File> {
   );
 }
 
-export default function ProductImageManager({ productId, initialImages }: { productId: string; initialImages: ProductImage[] }) {
+export default function ProductImageManager({ productId, initialImages, compact = false, onChange }: { productId: string; initialImages: ProductImage[]; compact?: boolean; onChange?: () => void }) {
   const [images, setImages] = useState([...initialImages].sort((a,b)=>a.sortOrder-b.sortOrder));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -111,17 +111,21 @@ export default function ProductImageManager({ productId, initialImages }: { prod
         const data = await res.json().catch(()=>({}));
         if (!res.ok) throw new Error(data.error || "Upload mislukt.");
         setImages(prev => [...prev, data.image]);
+        onChange?.();
       }
       if (inputRef.current) inputRef.current.value = "";
     } catch (e:any) { setError(e.message || "Upload mislukt."); }
-    finally { setBusy(false); }
+    finally { if (inputRef.current) inputRef.current.value = ""; setBusy(false); }
   }
 
   async function saveOrder(next: ProductImage[]) {
-    setImages(next.map((img,i)=>({ ...img, sortOrder:i })));
-    const res = await fetch(`/api/admin/products/${productId}/images/reorder`, { method:"PATCH", headers:{"content-type":"application/json"}, body:JSON.stringify({ orderedIds: next.map(x=>x.id) }) });
-    if (!res.ok) { setError("Volgorde opslaan mislukt. Vernieuw de pagina."); return false; }
-    return true;
+    try {
+      const res = await fetch(`/api/admin/products/${productId}/images/reorder`, { method:"PATCH", headers:{"content-type":"application/json"}, body:JSON.stringify({ orderedIds: next.map(x=>x.id) }) });
+      if (!res.ok) throw new Error("Volgorde opslaan mislukt. Vernieuw de pagina.");
+      setImages(next.map((img,i)=>({ ...img, sortOrder:i })));
+      onChange?.();
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : "Volgorde opslaan mislukt."); return false; }
   }
 
   async function makePrimary(index:number) {
@@ -141,19 +145,22 @@ export default function ProductImageManager({ productId, initialImages }: { prod
   async function remove(imageId:string) {
     if(!confirm("Deze productfoto verwijderen?")) return;
     setBusy(true); setError("");
-    const res=await fetch(`/api/admin/products/${productId}/images/${imageId}`,{method:"DELETE"});
-    const data=await res.json().catch(()=>({}));
-    if(!res.ok) setError(data.error||"Verwijderen mislukt.");
-    else setImages(prev=>prev.filter(x=>x.id!==imageId).map((x,i)=>({...x,sortOrder:i})));
-    setBusy(false);
+    try {
+      const res=await fetch(`/api/admin/products/${productId}/images/${imageId}`,{method:"DELETE"});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(data.error||"Verwijderen mislukt.");
+      setImages(prev=>prev.filter(x=>x.id!==imageId).map((x,i)=>({...x,sortOrder:i})));
+      onChange?.();
+    } catch(e) { setError(e instanceof Error ? e.message : "Verwijderen mislukt."); }
+    finally { setBusy(false); }
   }
 
   return <section className="image-manager">
     <div className="section-title">
-      <div><h2>Productfoto&apos;s</h2><p className="muted">Upload eender welke beeldverhouding. Elke foto wordt automatisch genormaliseerd naar 1400 × 1400 en verschijnt overal in dezelfde vierkante verhouding.</p></div>
-      <label className={`btn ${busy?"disabled":""}`}>+ Foto uploaden<input ref={inputRef} className="visually-hidden" type="file" accept="image/*" multiple disabled={busy} onChange={e=>upload(e.target.files)}/></label>
+      <div><h2>Productfoto&apos;s</h2><p className="muted">{compact ? "Voeg foto’s toe, wijzig de volgorde of kies een hoofdfoto." : "Upload eender welke beeldverhouding. Elke foto wordt automatisch genormaliseerd naar 1400 × 1400 en verschijnt overal in dezelfde vierkante verhouding."}</p></div>
+      <div className="qp-photo-buttons">{compact && <label className={`btn secondary ${busy?"disabled":""}`}>Maak foto<input className="visually-hidden" type="file" accept="image/*" capture="environment" disabled={busy} onChange={e=>{upload(e.target.files);e.target.value="";}}/></label>}<label className={`btn ${busy?"disabled":""}`}>+ Foto uploaden<input ref={inputRef} className="visually-hidden" type="file" accept="image/*" multiple disabled={busy} onChange={e=>upload(e.target.files)}/></label></div>
     </div>
-    <p className="muted small">JPG, PNG, WebP of AVIF. Foto’s van een smartphone worden vóór de upload automatisch extra gecomprimeerd. Grote foto&apos;s worden vóór de upload automatisch verkleind en geoptimaliseerd.</p>
+    {!compact && <p className="muted small">JPG, PNG, WebP of AVIF. Foto’s van een smartphone worden vóór de upload automatisch extra gecomprimeerd. Grote foto&apos;s worden vóór de upload automatisch verkleind en geoptimaliseerd.</p>}
     {error&&<p className="error">{error}</p>}
     {images.length===0 ? <div className="empty-state">Nog geen foto&apos;s. De eerste upload wordt automatisch de hoofdfoto.</div> : <div className="image-admin-grid">{images.map((img,index)=><article className="image-admin-card" key={img.id}>
       <div className="image-square"><img src={img.url} alt={img.altText||"Productfoto"}/>{index===0&&<span className="primary-label">★ Hoofdfoto</span>}</div>

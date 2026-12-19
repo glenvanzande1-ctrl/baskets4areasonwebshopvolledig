@@ -20,6 +20,7 @@ export default async function AdminPage() {
       <section className="card wide">
         <div className="topbar"><div><div className="brand">Baskets4areason</div><h1>Beheer</h1></div><div className="actions"><a className="btn secondary" href="/">Webshop bekijken</a><a className="btn" href="/pos">Fysieke winkel / Kassa</a></div></div>
         <p className="muted">Ingelogd als {session?.email} ({session?.role}).</p>
+        <a className="qp-dashboard" href="/admin/snel-productbeheer"><div><span className="qp-dashboard-kicker">PRODUCTBEHEER</span><strong>Snel productbeheer</strong><span>Voeg producten en foto’s toe en pas de voorraad direct aan.</span></div><span className="qp-dashboard-arrow">Open →</span></a>
         <div className="grid">
           <div className="tile"><strong>Gebruikers</strong>{users} personeelsaccount(s)</div>
           <div className="tile"><strong>BTW-tarieven</strong>{taxRates.map(t => `${t.percentage}%`).join(" · ") || "Seed uitvoeren"}</div>
