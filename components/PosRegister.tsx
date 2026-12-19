@@ -26,7 +26,9 @@ function euro(value: number) {
   return new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(value);
 }
 
-export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
+type SumupAttempt = {id:string;status:string;amountCents:number;own:boolean;saleNumber:string|null};
+const SUMUP_PENDING_KEY="b4a-sumup-pending";
+export default function PosRegister({ taxRates, sumup = false }: { taxRates: QuickTax[]; sumup?:boolean }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -63,6 +65,75 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   const saleLock = useRef(false);
   const saleRequestKey=useRef<string|null>(null);
   const pendingRequest=useRef<Record<string,unknown>|null>(null);
+  const [sumupAttempt,setSumupAttempt]=useState<SumupAttempt|null>(null);
+  const [sumupReady,setSumupReady]=useState(!sumup);
+  const [sumupChecking,setSumupChecking]=useState(false);
+  const sumupCheckLock=useRef(false);
+  const sumupStarting=useRef(false);
+  const sumupKey=useRef<string|null>(null);
+  function saveSumupKey(id:string|null){
+    sumupKey.current=id;
+    try{if(id)localStorage.setItem(SUMUP_PENDING_KEY,id);else localStorage.removeItem(SUMUP_PENDING_KEY);}catch{}
+  }
+  function applySumupResult(attempt:SumupAttempt|null){
+    setSumupAttempt(attempt);setSumupReady(true);
+    if(!attempt){
+      saveSumupKey(null);saleLock.current=false;setBusy(false);return;
+    }
+    if(attempt.status==="PAID"){
+      saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;
+      if(attempt.own&&attempt.saleNumber){window.location.href="/pos/receipt/"+encodeURIComponent(attempt.saleNumber)+"?print=1";return;}
+      setSumupAttempt(null);saleLock.current=false;setBusy(false);return;
+    }
+    if(attempt.status==="FAILED"||attempt.status==="REJECTED"){
+      saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;setSumupAttempt(null);
+      saleLock.current=false;setBusy(false);
+      setError(attempt.status==="FAILED"?"Betaling niet gelukt. Controleer het bedrag en probeer opnieuw.":"De terminal heeft de betaling niet aanvaard. Controleer de Solo en probeer opnieuw.");
+      return;
+    }
+    saveSumupKey(attempt.id);saleLock.current=true;setBusy(true);
+    setError("");
+  }
+  async function checkSumup(){
+    if(!sumup||sumupCheckLock.current||sumupStarting.current)return;
+    sumupCheckLock.current=true;setSumupChecking(true);
+    try{
+      const id=sumupKey.current;
+      const response=await fetch("/api/pos/sumup"+(id?"?id="+encodeURIComponent(id):""),{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Status niet beschikbaar.");
+      if(!data.attempt&&id){
+        // An interrupted start request may still be running on the server.
+        // Do not clear the key or enable a fresh charge on a missing response.
+        setSumupReady(false);setError("Betaalaanvraag nog niet teruggevonden. Controleer opnieuw of laat de beheerder de aanvraag nakijken.");
+        saleLock.current=true;setBusy(true);return;
+      }
+      applySumupResult(data.attempt);
+    }catch(e){setError(e instanceof Error?e.message:"SumUp-status niet bereikbaar. Controleer opnieuw.");setSumupReady(false);saleLock.current=true;setBusy(true);}
+    finally{sumupCheckLock.current=false;setSumupChecking(false);}
+  }
+  async function retrySumupStart(){
+    if(!pendingRequest.current||!sumupKey.current||sumupStarting.current||sumupCheckLock.current)return;
+    sumupStarting.current=true;setSumupChecking(true);
+    try{
+      const r=await fetch("/api/pos/sumup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingRequest.current)});
+      const d=await r.json();
+      if(r.ok)applySumupResult(d);
+      else if(r.status===400){saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;setSumupReady(true);setBusy(false);saleLock.current=false;setError(d.error);}
+      else setError(d.error||"Controleer opnieuw.");
+    }catch{setError("Betaalstatus onzeker. Controleer opnieuw.");}
+    finally{sumupStarting.current=false;setSumupChecking(false);}
+  }
+  useEffect(()=>{
+    if(!sumup)return;
+    try{sumupKey.current=localStorage.getItem(SUMUP_PENDING_KEY);}catch{}
+    void checkSumup();
+  },[sumup]);
+  useEffect(()=>{
+    if(!sumup||(!sumupAttempt&&sumupReady))return;
+    const timer=setInterval(()=>{void checkSumup();},4000);
+    return ()=>clearInterval(timer);
+  },[sumup,sumupAttempt?.id,sumupReady]);
   const scanLock = useRef(false);
   const [searching, setSearching] = useState(false);
   const [manualAmount, setManualAmount] = useState("");
@@ -281,7 +352,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
   }
 
   async function completeSale() {
-    if (saleLock.current || scanLock.current || quickMode || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || quickMode || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
@@ -290,7 +361,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
       const cashValue = cashCents / 100;
       saleRequestKey.current??=crypto.randomUUID();
       pendingRequest.current??={
-          requestKey:saleRequestKey.current,
+          requestKey:saleRequestKey.current,expectedDueCents:dueCents,
           items: cart.map((line) => line.manual
             ? { manual: true, ...line.manual, quantity: line.quantity }
             : { variantId: line.id, quantity: line.quantity }),
@@ -299,6 +370,24 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
           giftCode:giftPaidCents>0?giftCode:undefined,expectedGiftCents:giftPaidCents>0?giftPaidCents:undefined,
           cashReceived: !giftOnly&&paymentMethod === "CASH" ? cashValue : null,
         };
+      if(sumup&&pendingRequest.current.paymentMethod==="CARD"){
+        // Retain only the random attempt key across reloads. A second request is
+        // never sent automatically, even if the terminal/API response is lost.
+        saveSumupKey(String(pendingRequest.current.requestKey));
+        setSumupReady(false);sumupStarting.current=true;
+        try{
+          const r=await fetch("/api/pos/sumup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingRequest.current)});
+          const d=await r.json();
+          if(r.ok){applySumupResult(d);return;}
+          if(r.status===400){
+            saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;setSumupReady(true);setBusy(false);saleLock.current=false;
+            setError(d.error||"Controleer de verkoopgegevens.");return;
+          }
+          setError(d.error||"SumUp betaling niet bevestigd. Controleer opnieuw.");
+        }catch{setError("Betaalstatus onzeker. Controleer dezelfde betaling; betaal niet opnieuw.");}
+        finally{sumupStarting.current=false;if(sumupKey.current)void checkSumup();}
+        return;
+      }
       const response=await fetch("/api/pos/sales",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingRequest.current)});
       const data = await response.json();
       if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;}throw new Error(data.error || "Verkoop opslaan mislukt.");}
@@ -404,7 +493,7 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
 
           <div className="gift-checkout-pos"><label>Cadeauboncode</label><div className="gift-code-row"><input className="input" placeholder="B4A-GC-…" value={giftCode} disabled={busy||giftChecking} onChange={e=>{setGiftCode(e.target.value.toUpperCase());setGiftBalance(null);setRedeemLoyalty(false);setCashReceived("");}}/><button className="btn secondary" type="button" disabled={busy||giftChecking||!giftCode.trim()} onClick={checkGift}>{giftChecking?"…":"Toepassen"}</button></div>{giftBalance!==null&&<div className="gift-applied"><p>Saldo: {euro(giftBalance/100)}</p><p>Cadeaubon: − {euro(giftPaidCents/100)}</p><p>Nog te betalen: <strong>{euro(dueCents/100)}</strong></p><button className="text-btn" type="button" disabled={busy} onClick={clearGift}>Verwijderen</button></div>}</div>
           {!giftOnly&&<div className="pos-payments">
-            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>Kaart</button>
+            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>{sumup?"Kaart · SumUp":"Kaart"}</button>
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
           </div>}
 
@@ -418,9 +507,15 @@ export default function PosRegister({ taxRates }: { taxRates: QuickTax[] }) {
           )}
 
           {manualCents && <p className="muted pos-pending-amount">Voeg het vrije bedrag eerst toe of wis het.</p>}
+          {sumup && (sumupAttempt || !sumupReady) && <div className="sumup-payment-panel" role="status">
+            <strong>{sumupAttempt ? "SumUp Solo · "+euro(sumupAttempt.amountCents/100) : "SumUp-betaalstatus controleren"}</strong>
+            <p>{sumupAttempt?.status==="REVIEW"?"De betaling vereist controle. Vraag de beheerder om de transactie in SumUp te controleren.":sumupAttempt?.status==="UNKNOWN"||sumupAttempt?.status==="SENDING"?"Verbinding of bevestiging onzeker. Controleer de Solo. Start geen tweede betaling.":sumupAttempt?"Laat de klant betalen op de Solo. Wacht op bevestiging; bij annuleren, annuleer op de terminal.":"Wacht op de controle van eventuele eerdere betalingen."}</p>
+            <button type="button" className="btn secondary" disabled={sumupChecking} onClick={()=>void checkSumup()}>{sumupChecking?"Controleren…":"Betaalstatus opnieuw controleren"}</button>
+            {!sumupAttempt&&pendingRequest.current&&<button type="button" className="btn secondary" disabled={sumupChecking||sumupStarting.current} onClick={()=>void retrySumupStart()}>Dezelfde aanvraag opnieuw controleren</button>}
+          </div>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || searching || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
-            {busy ? "Bezig…" : pendingRequest.current?"Zelfde verkoop opnieuw controleren":`Verkoop afronden · ${euro(dueCents/100)}`}
+          <button className="btn pos-complete" type="button" disabled={busy || (sumup&&!sumupReady) || searching || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
+            {busy ? "Bezig…" : pendingRequest.current?"Zelfde verkoop opnieuw controleren":`${sumup&&!giftOnly&&paymentMethod==="CARD"?"Betaal met SumUp":"Verkoop afronden"} · ${euro(dueCents/100)}`}
           </button>
         </div>
       </aside>

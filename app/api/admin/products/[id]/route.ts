@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireManager } from "@/lib/admin";
 import { toSlug } from "@/lib/slug";
-import { deleteProductRecord } from "@/lib/product-deletion";
+import { deleteProductRecord, hasPendingSumupVariants } from "@/lib/product-deletion";
 import { getStorageAdmin, PRODUCT_IMAGE_BUCKET } from "@/lib/supabase-storage";
 
 const variant = z.object({ id:z.string().optional(), sku:z.string().min(1), barcode:z.string().optional(), color:z.string().optional(), size:z.string().optional(), weightGrams:z.union([z.string(),z.number()]).optional(), price:z.union([z.string(),z.number()]), taxRateId:z.string().min(1), active:z.boolean(), trackInventory:z.boolean().default(false) });
@@ -21,20 +21,22 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id:strin
       let slug = current.name === d.name.trim() ? current.slug : toSlug(d.name); const existing = await tx.product.findFirst({ where:{ slug, NOT:{ id } } }); if (existing) slug += `-${Date.now().toString().slice(-5)}`;
       await tx.product.update({ where:{ id }, data:{ name:d.name.trim(), slug, description:d.description?.trim() || null, categoryId:d.categoryId || null, active:d.active } });
       const incomingIds = d.variants.map(v => v.id).filter(Boolean) as string[];
+      const removedIds=current.variants.filter(v=>!incomingIds.includes(v.id)).map(v=>v.id);
+      if(removedIds.length && (await hasPendingSumupVariants(tx,removedIds) || await tx.inventoryReservation.findFirst({where:{variantId:{in:removedIds},status:"ACTIVE"}})))throw new Error("PRODUCT_IN_USE");
       await tx.productVariant.deleteMany({ where:{ productId:id, id:{ notIn:incomingIds } } });
       for (const v of d.variants) {
         const data = { sku:v.sku.trim(), barcode:v.barcode?.trim() || null, color:v.color?.trim() || null, size:v.size?.trim() || null, weightGrams:v.weightGrams ? Number(v.weightGrams) : null, price:String(v.price), taxRateId:v.taxRateId, active:v.active, trackInventory:v.trackInventory };
         if (v.id) await tx.productVariant.update({ where:{ id:v.id }, data }); else await tx.productVariant.create({ data:{ ...data, productId:id } });
       }
       await tx.auditLog.create({ data:{ userId:session.userId, action:"PRODUCT_UPDATED", entityType:"Product", entityId:id, metadata:{ name:d.name } } });
-    });
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     revalidatePath("/admin/products");
     revalidatePath("/admin/inventory");
     revalidatePath("/admin");
     revalidatePath("/producten");
     revalidatePath("/");
     return NextResponse.json({ ok:true });
-  } catch (e:any) { return NextResponse.json({ error:e?.code === "P2002" ? "SKU of barcode bestaat al." : "Wijzigen mislukt." }, { status:400 }); }
+  } catch (e:any) { return NextResponse.json({ error:e?.message==="PRODUCT_IN_USE"?"Een variant heeft een openstaande betaling of reservering. Rond die eerst af.":e?.code === "P2002" ? "SKU of barcode bestaat al." : "Wijzigen mislukt." }, { status:400 }); }
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id:string }> }) {
@@ -49,7 +51,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id:s
     );
   } catch (e: any) {
     if (e?.message === "NOT_FOUND") return NextResponse.json({ error:"Product niet gevonden. Vernieuw het overzicht." }, { status:404 });
-    if (e?.message === "PRODUCT_IN_USE") return NextResponse.json({ error:"Dit product heeft nog een openstaande bestelling of voorraadreservering. Rond die eerst af of verberg het product tijdelijk." }, { status:409 });
+    if (e?.message === "PRODUCT_IN_USE") return NextResponse.json({ error:"Dit product heeft nog een openstaande bestelling, betaling of voorraadreservering. Rond die eerst af of verberg het product tijdelijk." }, { status:409 });
     if (e?.code === "P2034" || e?.code === "P2003") return NextResponse.json({ error:"Het product is intussen gewijzigd of in gebruik. Vernieuw het overzicht en probeer opnieuw." }, { status:409 });
     console.error("Product verwijderen mislukt", e);
     return NextResponse.json({ error:"Product verwijderen mislukt. Er zijn geen foto's uit Storage verwijderd." }, { status:500 });

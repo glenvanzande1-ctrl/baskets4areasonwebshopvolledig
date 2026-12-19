@@ -1,32 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { createPosSale } from "@/lib/pos";
-import { MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
-const schema = z.object({
-  requestKey:z.string().uuid().optional(),
-  items: z.array(z.union([
-    z.object({ variantId: z.string().min(1), quantity: z.number().int().positive().max(MAX_QUANTITY) }).strict(),
-    z.object({
-      manual: z.literal(true),
-      priceCents: z.number().int().positive().max(MAX_MANUAL_CENTS),
-      taxRateId: z.string().min(1),
-      description: z.string().trim().max(160).optional(),
-      quantity: z.number().int().positive().max(MAX_QUANTITY),
-    }).strict(),
-  ])).min(1).max(500),
-  paymentMethod: z.enum(["CASH", "CARD", "GIFT_CARD"]),
-  loyaltyCode:z.string().max(40).optional(),
-  redeemLoyalty:z.boolean().optional(),
-  expectedLoyaltyCents:z.number().int().positive().optional(),
-  giftCode:z.string().max(100).optional(),
-  expectedGiftCents:z.number().int().nonnegative().optional(),
-  cashReceived: z.number().finite().nonnegative().max(MAX_SALE_CENTS / 100).optional().nullable(),
-  note: z.string().max(300).optional().nullable(),
-});
+import { posSaleSchema as schema } from "@/lib/pos-request";
+import { sumupEnabled } from "@/lib/sumup";
 
 export async function POST(request: Request) {
   const session = await getSession();
@@ -34,6 +13,8 @@ export async function POST(request: Request) {
   let key:string|undefined;
   try {
     const body = schema.parse(await request.json());key=body.requestKey;
+    if(key&&await prisma.posSumUpAttempt.findUnique({where:{id:key},select:{id:true}}))return NextResponse.json({error:"Controleer de bestaande SumUp-betaling."},{status:409});
+    if(body.paymentMethod==="CARD"&&sumupEnabled())return NextResponse.json({error:"Betaal via SumUp Solo in de kassa."},{status:400});
     const sale = await createPosSale({ userId: session.userId, ...body });
     return NextResponse.json({ ok: true, saleNumber: sale.saleNumber, saleId: sale.id });
   } catch (error) {

@@ -763,3 +763,22 @@ model LoyaltyActivity {
   card LoyaltyCard @relation(fields:[cardId], references:[id], onDelete:Restrict)
   @@index([cardId, createdAt])
 }
+
+// Durable state for a SumUp Solo in-person payment. No card data is stored.
+model PosSumUpAttempt {
+  id                  String   @id
+  userId              String
+  merchantCode        String
+  readerId            String
+  activeReader        String?  @unique
+  callbackToken       String   @unique
+  status              String
+  amountCents         BigInt
+  quote               Json
+  clientTransactionId String?  @unique
+  transactionCode     String?  @unique
+  saleId              String?  @unique
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  @@index([userId, createdAt])
+}

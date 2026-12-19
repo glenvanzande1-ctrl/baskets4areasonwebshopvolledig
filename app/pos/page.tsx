@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import PosRegister from "@/components/PosRegister";
+import { sumupEnabled } from "@/lib/sumup";
 
 function euro(value: unknown) {
   return new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(Number(value));
@@ -41,7 +42,7 @@ export default async function PosPage() {
           <a href="/pos/testbon?print=1">Testbon afdrukken</a>
           {session.role !== "CASHIER" && <a href="/admin">Beheer</a>}
         </nav>
-        <PosRegister taxRates={taxes.map(t => ({id: t.id, name: t.name, percentage: Number(t.percentage)}))} />
+        <PosRegister sumup={sumupEnabled()} taxRates={taxes.map(t => ({id: t.id, name: t.name, percentage: Number(t.percentage)}))} />
       </section>
     </main>
   );

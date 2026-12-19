@@ -28,7 +28,7 @@ function makeReturnNumber() {
   return `RET-${date}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 }
 
-export async function createPosSale(input: {
+export type PosSaleInput = {
   userId: string;
   requestKey?: string;
   items: SaleItem[];
@@ -40,11 +40,9 @@ export async function createPosSale(input: {
   loyaltyCode?: string;
   redeemLoyalty?: boolean;
   expectedLoyaltyCents?: number;
-}) {
-  if(input.requestKey){
-    const previous=await prisma.posSale.findUnique({where:{requestKey:input.requestKey},include:{items:true}});
-    if(previous){if(previous.userId!==input.userId)throw new Error("Ongeldige verkoopaanvraag.");return previous}
-  }
+};
+
+export async function quotePosSale(tx: Prisma.TransactionClient, input: PosSaleInput) {
   if (!input.items.length) throw new Error("De kassamand is leeg.");
 
   const grouped = new Map<string, number>();
@@ -62,7 +60,6 @@ export async function createPosSale(input: {
     grouped.set(item.variantId, quantity);
   }
 
-  const sale = await prisma.$transaction(async (tx) => {
     const location = await tx.inventoryLocation.findFirst({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] });
     if (!location) throw new Error("Geen actieve voorraadlocatie gevonden.");
 
@@ -139,6 +136,16 @@ export async function createPosSale(input: {
     const gift=await claimGift(tx,input.giftCode,totalCents,input.expectedGiftCents);
     const giftPaidCents=gift?.amount??0;
     const remainingCents=totalCents-giftPaidCents;
+    return { locationId:location.id, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents };
+}
+
+export async function createPosSale(input: PosSaleInput) {
+  if(input.requestKey){
+    const previous=await prisma.posSale.findUnique({where:{requestKey:input.requestKey},include:{items:true}});
+    if(previous){if(previous.userId!==input.userId)throw new Error("Ongeldige verkoopaanvraag.");return previous}
+  }
+  const sale = await prisma.$transaction(async (tx) => {
+    const { locationId, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents }=await quotePosSale(tx,input);
     const paymentMethod=giftPaidCents>0&&remainingCents===0?"GIFT_CARD":input.paymentMethod;
     if(paymentMethod==="GIFT_CARD"&&(remainingCents!==0||giftPaidCents===0))throw new Error("Kies een geldige betaalmethode.");
     const cashReceivedCents = paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
@@ -147,7 +154,7 @@ export async function createPosSale(input: {
 
     const sale = await tx.posSale.create({
       data: {
-        saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId: location.id, paymentMethod, giftPaidCents,
+        saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId, paymentMethod, giftPaidCents,
         ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
         cashReceived: cashReceivedCents == null ? null : money(cashReceivedCents),
         changeDue: changeDueCents == null ? null : money(changeDueCents), note: input.note?.trim() || null,
@@ -171,7 +178,7 @@ export async function createPosSale(input: {
       await tx.inventoryStock.update({ where: { id: l.stockId }, data: { onHand: l.stockAfter } });
       await tx.inventoryMovement.create({
         data: {
-          variantId: l.variantId, locationId: location.id, userId: input.userId, type: "POS_SALE", quantity: -l.quantity,
+          variantId: l.variantId, locationId, userId: input.userId, type: "POS_SALE", quantity: -l.quantity,
           stockAfter: l.stockAfter, referenceType: "POS_SALE", referenceId: sale.id, note: `Kassaverkoop ${sale.saleNumber}`,
         },
       });
