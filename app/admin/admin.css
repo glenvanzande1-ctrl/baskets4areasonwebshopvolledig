@@ -25,13 +25,13 @@
 .aw-nav-link.is-active{background:#3d3529;color:#f2d69f;box-shadow:inset 3px 0 #d9b677;font-weight:700}
 .aw-nav-link.is-active svg{color:#e4c48c}
 .aw-nav-chevron{margin-left:auto}
-.aw-account{border-top:1px solid #36393d;padding:15px 13px;display:grid;grid-template-columns:34px minmax(0,1fr) 32px;gap:9px;align-items:center;flex-shrink:0;color:#e5e7eb}
+.aw-account{border-top:1px solid #36393d;padding:15px 13px;display:grid;grid-template-columns:34px minmax(0,1fr);gap:9px;align-items:center;flex-shrink:0;color:#e5e7eb}
 .aw-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#e6c690;background:#443a2b;font-size:14px;font-weight:800}
 .aw-account-info{min-width:0}
 .aw-account-info strong,.aw-account-info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aw-account-info strong{font-size:12px}.aw-account-info small{font-size:11px;color:#a5abb4;margin-top:3px}
 .aw-logout,.aw-drawer-close,.aw-menu-toggle{border:0;background:transparent;color:inherit;cursor:pointer;display:grid;place-items:center;padding:0;border-radius:7px}
-.aw-logout{width:32px;height:36px;color:#bac0c8}
+.aw-logout{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:44px;margin-top:3px;padding:10px 12px;border:1px solid #52565b;background:#2c2f33;color:#f0f1f3;font-size:13px;font-weight:700;line-height:1.35}.aw-logout svg{flex:none}
 .aw-logout:hover,.aw-drawer-close:hover{background:#383b3f;color:white}.aw-logout:disabled{opacity:.5}
 .aw-logout-error{grid-column:1/-1;font-size:12px;color:#f6b6b5;margin:0}
 .aw-main{margin-left:var(--aw-sidebar-width);min-width:0;min-height:100vh}

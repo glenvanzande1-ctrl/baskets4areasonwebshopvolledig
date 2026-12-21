@@ -38,7 +38,7 @@ export default function AdminWorkspace({children,role,email}:{children:ReactNode
     try{const res=await fetch("/api/auth/logout",{method:"POST"});if(!res.ok)throw new Error();window.location.assign("/login");}
     catch{setError("Uitloggen mislukt. Probeer opnieuw.");setLoggingOut(false);}
   }
-  const account=<div className="aw-account"><span className="aw-avatar" aria-hidden="true">{initial}</span><div className="aw-account-info"><strong>{roleLabel}</strong><small title={email}>{email}</small></div><button type="button" className="aw-logout" onClick={()=>void logout()} disabled={loggingOut} title="Uitloggen" aria-label="Uitloggen"><LogOut size={18} aria-hidden="true"/></button>{error&&<p role="alert" className="aw-logout-error">{error}</p>}</div>;
+  const account=<div className="aw-account"><span className="aw-avatar" aria-hidden="true">{initial}</span><div className="aw-account-info"><strong>{roleLabel}</strong><small title={email}>{email}</small></div><button type="button" className="aw-logout" onClick={()=>void logout()} disabled={loggingOut} aria-busy={loggingOut}><LogOut size={18} aria-hidden="true"/><span>{loggingOut?"Bezig met uitloggen…":"Uitloggen"}</span></button>{error&&<p role="alert" className="aw-logout-error">{error}</p>}</div>;
   return <div className="aw-workspace">
     <a className="aw-skip" href="#admin-content">Naar inhoud</a>
     <aside className="aw-sidebar"><Brand/><Nav role={role} pathname={pathname}/>{account}</aside>
