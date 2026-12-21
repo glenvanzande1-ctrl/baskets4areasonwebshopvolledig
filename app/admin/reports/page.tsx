@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page";
 import { getReport, normalizePeriod } from "@/lib/reporting";
 
 export const dynamic = "force-dynamic";
@@ -7,6 +8,8 @@ function n(v: number) { return new Intl.NumberFormat("nl-BE").format(v); }
 function shortDate(v: string) { return new Intl.DateTimeFormat("nl-BE", { day: "2-digit", month: "2-digit" }).format(new Date(`${v}T12:00:00Z`)); }
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+  await requireAdminPage();
+  
   const sp = await searchParams;
   const period = normalizePeriod(sp.period);
   const r = await getReport(period);

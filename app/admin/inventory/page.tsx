@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -5,6 +6,8 @@ import { prisma } from "@/lib/db";
 import { availableStock } from "@/lib/inventory";
 
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
+  await requireAdminPage();
+  
   const query = await searchParams;
   const location = await prisma.inventoryLocation.findFirst({
     where: { active: true },

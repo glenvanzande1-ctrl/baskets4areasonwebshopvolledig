@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { availableStock } from "@/lib/inventory";
@@ -7,6 +8,8 @@ import MinimumStockForm from "@/components/MinimumStockForm";
 const labels: Record<string,string> = { RECEIPT:"Ontvangst", ADJUSTMENT_IN:"Correctie +", ADJUSTMENT_OUT:"Correctie -", DAMAGE:"Beschadigd/verloren", RETURN:"Retour", POS_SALE:"Kassaverkoop", ONLINE_SALE:"Online verkoop", RESERVATION_CONSUMED:"Reservering verkocht" };
 
 export default async function InventoryDetail({ params }: { params: Promise<{ variantId: string }> }) {
+  await requireAdminPage();
+  
   const { variantId } = await params;
   const [variant, location] = await Promise.all([
     prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: true, taxRate: true } }),

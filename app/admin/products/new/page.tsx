@@ -1,7 +1,10 @@
+import { requireAdminPage } from "@/lib/admin-page";
 import { prisma } from "@/lib/db";
 import ProductForm from "@/components/ProductForm";
 
 export default async function NewProductPage() {
+  await requireAdminPage();
+  
   const [taxRates, categories] = await Promise.all([
     prisma.taxRate.findMany({ where: { active: true }, orderBy: { percentage: "asc" } }),
     prisma.category.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),

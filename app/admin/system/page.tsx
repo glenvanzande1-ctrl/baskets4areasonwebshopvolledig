@@ -44,7 +44,7 @@ export default async function SystemPage() {
   return <main className="shell report-page">
     <section className="card wide">
       <div className="topbar">
-        <div><div className="brand">Baskets4areason</div><h1>Systeemcontrole</h1></div>
+        <div><h1>Systeemcontrole</h1></div>
         <a className="btn secondary" href="/admin">← Beheer</a>
       </div>
       <p className="muted">Veilige controle van development- en productie-instellingen. Geheimen worden nooit weergegeven.</p>

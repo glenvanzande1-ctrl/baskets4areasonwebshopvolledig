@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page";
 import { prisma } from "@/lib/db";
 
 // Dit overzicht mag niet als statische/cached pagina blijven hangen.
@@ -10,6 +11,8 @@ type ProductsPageProps = {
 };
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
+  await requireAdminPage();
+  
   const query = searchParams ? await searchParams : {};
   const products = await prisma.product.findMany({
     include: { category: true, variants: { include: { taxRate: true }, orderBy: { createdAt: "asc" } } },

@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import ProductForm from "@/components/ProductForm";
@@ -9,6 +10,8 @@ export default async function EditProductPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ created?: string }>;
 }) {
+  await requireAdminPage();
+  
   const { id } = await params;
   const { created } = await searchParams;
 
