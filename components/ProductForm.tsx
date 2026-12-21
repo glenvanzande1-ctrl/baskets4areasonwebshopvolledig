@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ProductImageManager from "@/components/ProductImageManager";
+import BarcodeField from "@/components/BarcodeField";
 
 type TaxRate = { id: string; name: string; percentage: string };
 type Category = { id: string; name: string };
@@ -301,7 +302,7 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
       <div className="variant-head"><strong>Variant {i + 1}</strong><button type="button" className="text-btn danger" disabled={loading} onClick={() => removeVariant(i)}>Verwijderen</button></div>
       <div className="form-grid three">
         <label>SKU<input className="input" value={v.sku} required disabled={loading} onChange={e => updateVariant(i,"sku",e.target.value)} placeholder="B4A-001" /></label>
-        <label>Barcode<input className="input" value={v.barcode} disabled={loading} onChange={e => updateVariant(i,"barcode",e.target.value)} placeholder="541..." /></label>
+        <BarcodeField value={v.barcode} disabled={loading} onChange={code=>updateVariant(i,"barcode",code)} optional/>
         <label>Prijs incl. BTW (€)<input className="input" type="number" step="0.01" min="0" value={v.price} required disabled={loading} onChange={e => updateVariant(i,"price",e.target.value)} /></label>
       </div>
       <div className="form-grid four">

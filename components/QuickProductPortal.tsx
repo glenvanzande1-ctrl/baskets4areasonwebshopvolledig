@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import ProductImageManager, { normalizeForUpload } from "@/components/ProductImageManager";
+import BarcodeField from "@/components/BarcodeField";
 
 type ImageItem = { id: string; url: string; altText: string | null; sortOrder: number };
 type Variant = { id: string; sku: string; barcode: string; name: string; price: string; taxRateId: string; taxName: string; active: boolean; trackInventory: boolean; onHand: number; reserved: number; minStock: number };
@@ -43,10 +44,12 @@ function ProductFields({ categories, initial }: { categories: Category[]; initia
   </>;
 }
 function VariantFields({ taxRates, variant }: { taxRates: Tax[]; variant?: Variant }) {
+  const [barcode,setBarcode] = useState(variant?.barcode ?? "");
   return <>
     <div className="qp-pair"><label>Prijs incl. BTW (€)<input className="input" type="text" inputMode="decimal" name="price" placeholder="29,95" required defaultValue={variant?.price.replace(".", ",") ?? ""}/></label>
       <TaxInput taxRates={taxRates} variant={variant}/></div>
-    <details className="qp-details" open={!!variant?.barcode}><summary>Barcode (optioneel)</summary><label>Barcode<input className="input" name="barcode" maxLength={128} defaultValue={variant?.barcode ?? ""} placeholder="Scan of typ de barcode"/></label>{variant && <small className="muted">Artikelcode: {variant.sku}</small>}</details>
+    <BarcodeField name="barcode" value={barcode} onChange={setBarcode} optional/>
+    {variant && <small className="muted">Artikelcode: {variant.sku}</small>}
   </>;
 }
 function CreateForm({ categories, taxRates, location, onDone, onBusy }: { categories: Category[]; taxRates: Tax[]; location: Location; onDone: (id: string, message: string, open: boolean) => void; onBusy: (busy: boolean) => void }) {
