@@ -1,9 +1,9 @@
-export async function makeReader() {
+export async function makeReader(kind:"barcode"|"loyalty"="barcode") {
   const [{BrowserMultiFormatReader}, {BarcodeFormat, DecodeHintType}] = await Promise.all([
     import("@zxing/browser"), import("@zxing/library"),
   ]);
   const hints = new Map();
-  hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, kind==="loyalty"?[BarcodeFormat.QR_CODE,BarcodeFormat.CODE_128]:[
     BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
     BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.ITF,
     BarcodeFormat.CODABAR,
@@ -16,7 +16,7 @@ export function isScannedBarcode(code:string) {
   return !!code.trim() && code.length<=128 && !/[\x00-\x1f\x7f]/.test(code);
 }
 
-/** Only the existing B4L Code128 customer card format is accepted in card mode.
+/** Only the existing B4L customer card format is accepted in card mode.
  * Never interpret a retail product code, gift voucher, or a card's private URL as a customer card.
  */
 export function scannedLoyaltyCode(code:string):string|null {

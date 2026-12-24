@@ -10,7 +10,7 @@ test("decodes the actual digital loyalty card Code128 barcode",async()=>{
  const scale=3,w=width*scale,h=100,pixels=new Uint8ClampedArray(w*h).fill(255);
  for(const bar of bars)for(let y=0;y<h;y++)pixels.fill(0,y*w+bar.x*scale,y*w+(bar.x+bar.width)*scale);
  const image=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(pixels,w,h)));
- const decoded=(await makeReader()).decodeBitmap(image);
+ const decoded=(await makeReader("loyalty")).decodeBitmap(image);
  assert.equal(decoded.getBarcodeFormat(),BarcodeFormat.CODE_128);
  assert.equal(scannedLoyaltyCode(decoded.getText()),example);
 });

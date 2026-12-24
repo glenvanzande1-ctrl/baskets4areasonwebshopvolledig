@@ -17,7 +17,7 @@ type Props = {onRead:(code:string)=>void|Promise<ScanFeedback|void>; onClose:()=
 export default function BarcodeScanner({onRead,onClose,continuous=false,kind="barcode"}: Props) {
   const titleId = useId();
   const loyalty=kind==="loyalty";
-  const scanHint=loyalty?"Houd de volledige barcode van de klantenkaart in beeld.":"Houd de barcode scherp en volledig in beeld.";
+  const scanHint=loyalty?"Houd de volledige QR-code of barcode van de klantenkaart in beeld.":"Houd de barcode scherp en volledig in beeld.";
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream|null>(null);
@@ -48,7 +48,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
     if(loyalty){
       const normalized=scannedLoyaltyCode(code);
       if(!normalized){
-        setStatus("Dit is geen klantenkaart van Baskets4areason. Richt op de B4L-barcode.");
+        setStatus("Dit is geen klantenkaart van Baskets4areason. Richt op de QR-code of B4L-barcode.");
         setFeedback({ok:false,message:"Geen klantenkaart"});
         // With a live camera, continue scanning without opening a second camera session.
         // For a photo, allow another photo or a fresh camera session.
@@ -98,7 +98,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
       const camera=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}});
       if(current!==generation.current){camera.getTracks().forEach(t=>t.stop());return;}
       stream.current=camera;
-      const reader=await makeReader();
+      const reader=await makeReader(kind);
       if(current!==generation.current || !video.current)return;
       const preview=video.current;
       const resultControls=await reader.decodeFromStream(camera,preview,(result)=>{
@@ -141,7 +141,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
     setFeedback(null);setMode("photo");setStatus("Barcode op foto zoeken…");
     const url=URL.createObjectURL(file);
     try {
-      const reader=await makeReader();
+      const reader=await makeReader(kind);
       if(current!==generation.current)return;
       const result=await reader.decodeFromImageUrl(url);
       if(current!==generation.current)return;
@@ -159,7 +159,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
     </div>
     <div className="barcode-preview">
       <video ref={video} autoPlay muted playsInline aria-label="Camerabeeld"/>
-      {(mode==="live"||mode==="opening")&&<div className="barcode-target" aria-hidden="true"/>}
+      {(mode==="live"||mode==="opening")&&(loyalty?<div aria-hidden="true" style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%, -50%)",width:"60%",aspectRatio:"1 / 1",border:"2px solid #e8c690",borderRadius:10,boxShadow:"0 0 0 140px #0002",pointerEvents:"none"}}/>:<div className="barcode-target" aria-hidden="true"/>)}
     </div>
     <p className={`barcode-status${feedback ? feedback.ok ? " barcode-read-status" : " error" : ""}`} role="status">{status}</p>
     <div className="barcode-actions">

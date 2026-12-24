@@ -568,7 +568,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
           <div className="loyalty-pos">
             <label htmlFor="pos-loyalty-code">Klantenkaart</label>
             <div className="gift-code-row">
-              <input id="pos-loyalty-code" className="input" placeholder="Scan B4L-… of typ code" value={loyaltyCode}
+              <input id="pos-loyalty-code" className="input" placeholder="Scan kaart of typ B4L-code" value={loyaltyCode}
                 disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current}
                 onChange={e=>{setLoyaltyCode(e.target.value.toUpperCase());setLoyalty(null);setRedeemLoyalty(false);setCashReceived("");}}
                 onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void checkLoyalty()}}}/>
