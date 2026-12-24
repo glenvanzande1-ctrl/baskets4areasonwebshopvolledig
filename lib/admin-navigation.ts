@@ -25,6 +25,7 @@ export const adminGroups: {label:string; items:AdminNavItem[]}[] = [
     {href:"/admin/sumup",label:"SumUp Solo",icon:"sumup",adminOnly:true},
     {href:"/admin/users",label:"Personeel & rechten",icon:"users",adminOnly:true},
     {href:"/admin/audit",label:"Activiteitenlog",icon:"audit"},
+    {href:"/admin/email-tests",label:"E-mailtestmodus",icon:"newsletter",adminOnly:true},
     {href:"/admin/system",label:"Systeemcontrole",icon:"system",adminOnly:true},
   ]},
 ];

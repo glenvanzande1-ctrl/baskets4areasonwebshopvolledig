@@ -1,8 +1,9 @@
+import {loyaltyConfirmMail,loyaltyPermanentMail} from "@/lib/email-templates";
+import {resendFetch} from "@/lib/resend-transport";
 import {randomBytes,createHash} from "node:crypto";
 import {Prisma} from "@prisma/client";
 import {prisma} from "@/lib/db";
 import {DEFAULT_LOYALTY,earnedPoints,rewardQuote,cumulativeReturnPoints} from "@/lib/loyalty-rules";
-import {escapeHtml} from "@/lib/newsletter-rules";
 import {mailSettings} from "@/lib/newsletter";
 type Tx=Prisma.TransactionClient;
 export const secret=()=>randomBytes(32).toString("hex");
@@ -24,7 +25,7 @@ export async function requestCard(email:string,name:string){
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  if(!created)return;
  const url=base+"/klantenkaart/bevestigen?token="+s;
- const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"loyalty-"+hash},body:JSON.stringify({from,to:[email],subject:"Jouw digitale klantenkaart – Baskets4areason",html:'<p>Open je persoonlijke digitale klantenkaart via onderstaande link. Geen app nodig!</p><p><a href="'+escapeHtml(url)+'">Mijn klantenkaart openen</a></p><p>De bevestigingslink is één uur geldig. Niet aangevraagd? Negeer deze mail.</p>'}),signal:AbortSignal.timeout(15000)});
+ const r=await resendFetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"loyalty-"+hash},body:JSON.stringify({from,to:[email],...loyaltyConfirmMail(url)}),signal:AbortSignal.timeout(15000)});
  if(!r.ok){if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==409)await prisma.loyaltyCard.updateMany({where:{email,confirmationHash:hash},data:{confirmationHash:null,confirmationExpiresAt:null}});throw new Error("Bevestigingsmail niet verzonden. Probeer over vijf minuten opnieuw.");}
 }
 export async function confirmCard(s:string,customer?:{customerId:string;email:string}|null){
@@ -51,7 +52,7 @@ export async function sendPermanentCardLink(webToken:string,confirmation:string)
   if(!c?.active||!c.verifiedAt)return;
   const {key,from,base}=mailSettings();
   const url=base+"/klantenkaart/"+webToken;
-  const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"loyalty-card-"+hashSecret(confirmation)},body:JSON.stringify({from,to:[c.email],subject:"Bewaar je digitale Baskets4areason-klantenkaart",html:'<p>Je klantenkaart is klaar! Bewaar deze mail om je huidige puntensaldo op elk moment te openen.</p><p><a href="'+escapeHtml(url)+'">Mijn digitale klantenkaart</a></p><p>Je kunt de kaart aan Google Wallet toevoegen zodra deze beschikbaar is, of als snelkoppeling bewaren. Houd je persoonlijke link privé.</p>'}),signal:AbortSignal.timeout(10000)});
+  const r=await resendFetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"loyalty-card-"+hashSecret(confirmation)},body:JSON.stringify({from,to:[c.email],...loyaltyPermanentMail(url)}),signal:AbortSignal.timeout(10000)});
   if(!r.ok)console.warn("[loyalty] vaste kaartlink mail niet geaccepteerd");
  }catch{console.warn("[loyalty] vaste kaartlink mail niet verzonden")}
 }

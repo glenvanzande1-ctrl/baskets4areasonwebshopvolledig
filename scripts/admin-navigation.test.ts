@@ -4,9 +4,9 @@ import { navigationForRole, navItemIsActive } from "../lib/admin-navigation";
 const routes = (role:string) => navigationForRole(role).flatMap(g=>g.items);
 test("all admin functions appear once for administrators, restricted links are not shown to managers",()=>{
  const admin=routes("ADMIN"), manager=routes("MANAGER");
- assert.equal(admin.length,18);
+ assert.equal(admin.length,19);
  assert.equal(new Set(admin.map(i=>i.href)).size,admin.length);
- for(const path of ["/admin/billit","/admin/users","/admin/sumup","/admin/system"]){assert.ok(admin.some(i=>i.href===path));assert.ok(!manager.some(i=>i.href===path));}
+ for(const path of ["/admin/billit","/admin/users","/admin/sumup","/admin/system","/admin/email-tests"]){assert.ok(admin.some(i=>i.href===path));assert.ok(!manager.some(i=>i.href===path));}
  assert.ok(manager.some(i=>i.href==="/admin/snel-productbeheer"));
  assert.deepEqual(routes("CASHIER"),[]);
 });

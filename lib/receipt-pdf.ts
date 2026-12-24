@@ -1,3 +1,4 @@
+import {isTestMode} from "./environment";
 /** A small, dependency-free PDF renderer for the persisted POS receipt.
  * Standard PDF Courier fonts (WinAnsi) keep layout deterministic on serverless hosts.
  */
@@ -77,7 +78,7 @@ function rowsFor(sale:ReceiptSale){
   groups.push(totals);
   return groups;
 }
-export function renderReceiptPdf(sale:ReceiptSale):Buffer{
+export function renderReceiptPdf(sale:ReceiptSale,test=false):Buffer{
   // Preserve item groups and final amounts together when possible. Repeat the header on every page.
   const pages:Row[][]=[[]];
   for(const group of rowsFor(sale)){
@@ -100,6 +101,7 @@ export function renderReceiptPdf(sale:ReceiptSale):Buffer{
       {text:center("BASKETS4AREASON"),bold:true},
       {text:center("Zandberg 10 · 9240 Zele")},
       {text:center("KASSATICKET"),bold:true},
+      ...((test||isTestMode())?[{text:center("TESTTICKET - NIET GELDIG"),bold:true}]:[]),
       ...wrap("Bon: "+sale.saleNumber).map(text=>({text,bold:true})),
       {text:center("Blad "+(index+1)+"/"+pages.length)},{text:rule},...body];
     const height=Math.max(210,MARGIN*2+rows.length*LINE+8);

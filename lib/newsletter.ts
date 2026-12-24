@@ -1,7 +1,9 @@
+import {newsletterConfirmMail} from "@/lib/email-templates";
+import {resendFetch} from "@/lib/resend-transport";
 import {randomBytes,randomUUID,createHash} from "node:crypto";
 import {prisma} from "@/lib/db";
 import {Prisma} from "@prisma/client";
-import {campaignSchema,newsletterHtml,escapeHtml, type CampaignContent} from "@/lib/newsletter-rules";
+import {campaignSchema,newsletterHtml, type CampaignContent} from "@/lib/newsletter-rules";
 export const token=()=>randomBytes(32).toString("hex");
 export const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export const validToken=(s:unknown):s is string=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
@@ -19,7 +21,7 @@ export function mailSettings(){
 }
 async function provider(path:string,body:unknown,id:string){
  const {key}=mailSettings();
- return fetch("https://api.resend.com/"+path,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ return resendFetch("https://api.resend.com/"+path,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
 }
 export async function subscribe(email:string){
  const {from,base}=mailSettings();const secret=token(),now=new Date(),digest=hash(secret);
@@ -51,7 +53,7 @@ export async function subscribe(email:string){
  const url=base+"/nieuwsbrief/bevestigen?token="+secret;
  let response:Response;
  try{
-  response=await provider("emails",{from,to:[email],subject:"Bevestig je inschrijving bij Baskets4areason",html:'<p>Je vroeg aan om onze nieuwsbrief te ontvangen.</p><p><a href="'+escapeHtml(url)+'">Bevestig mijn inschrijving</a></p><p>Deze link is 48 uur geldig. Niet aangevraagd? Negeer deze mail.</p>'},"newsletter-confirm-"+digest);
+  response=await provider("emails",{from,to:[email],...newsletterConfirmMail(url)},"newsletter-confirm-"+digest);
  }catch{
   // Network timeout may mean the email WAS sent. Preserve its valid token.
   throw new NewsletterSignupError("NL-MAIL","Geen antwoord van de mailprovider; controleer de verzendstatus.");
