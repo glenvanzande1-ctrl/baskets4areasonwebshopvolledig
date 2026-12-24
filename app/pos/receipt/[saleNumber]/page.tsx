@@ -1,22 +1,23 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import PrintReceiptButton from "@/components/PrintReceiptButton";
+import ReceiptDelivery from "@/components/ReceiptDelivery";
 
 function euro(value: unknown) { return new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(Number(value)); }
-function date(value: Date) { return new Intl.DateTimeFormat("nl-BE", { dateStyle: "short", timeStyle: "short" }).format(value); }
+function date(value: Date) { return new Intl.DateTimeFormat("nl-BE", { dateStyle: "short", timeStyle: "short", timeZone:"Europe/Brussels" }).format(value); }
 
-export default async function ReceiptPage({ params }: { params: Promise<{ saleNumber: string }> }) {
+export default async function ReceiptPage({ params, searchParams }: { params: Promise<{ saleNumber: string }>; searchParams:Promise<{ticket?:string;print?:string}> }) {
   const session = await getSession();
-  if (!session) return null;
+  if (!session) redirect("/login?next=/pos/historiek");
   const { saleNumber } = await params;
-  const sale = await prisma.posSale.findUnique({ where: { saleNumber }, include: { items: true, user: true } });
+  const flags=await searchParams;
+  const sale = await prisma.posSale.findUnique({ where: { saleNumber }, include: { items:{orderBy:[{createdAt:"asc"},{id:"asc"}]}, user: true } });
   if (!sale) notFound();
   const taxes = new Map<number, number>();
   for (const item of sale.items) taxes.set(Number(item.taxPercentage), (taxes.get(Number(item.taxPercentage)) ?? 0) + Number(item.taxAmount));
   return (
     <main className="receipt-page">
-      <div className="receipt-actions no-print"><a className="btn secondary" href="/pos">Nieuwe verkoop</a><PrintReceiptButton /></div>
+      <ReceiptDelivery saleNumber={sale.saleNumber} total={euro(sale.total)} autoChoose={flags.ticket==="1"||flags.print==="1"} canEmail={sale.status!=="VOIDED"}/>
       <article className="receipt">
         <div className="receipt-center receipt-header">
           <img className="receipt-logo" src="/baskets4areason-receipt-logo.png" alt="Baskets4areason" />
@@ -28,7 +29,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ saleNu
         <div className="receipt-rule" />
         {sale.items.map((item) => <div className="receipt-item" key={item.id}><div><strong>{item.productName}</strong><small>{item.variantLabel}</small><small>{item.quantity} × {euro(item.unitPrice)} · BTW {Number(item.taxPercentage)}%</small></div><strong>{euro(item.lineTotal)}</strong></div>)}
         <div className="receipt-rule" />
-        {sale.loyaltyDiscountCents>0&&<div className="receipt-meta"><span>Puntenkorting</span><span>− {euro(sale.loyaltyDiscountCents/100)}</span></div>}
+        {sale.loyaltyDiscountCents>0&&<div className="receipt-meta"><span>Puntenkorting (inbegrepen)</span><span>− {euro(sale.loyaltyDiscountCents/100)}</span></div>}
         <div className="receipt-total"><span>TOTAAL</span><strong>{euro(sale.total)}</strong></div>
         {[...taxes.entries()].sort((a,b)=>a[0]-b[0]).map(([rate, amount]) => <div className="receipt-meta" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
         {sale.giftPaidCents>0&&<div className="receipt-meta"><span>Cadeaubon</span><span>{euro(sale.giftPaidCents/100)}</span></div>}

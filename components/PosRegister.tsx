@@ -84,7 +84,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
     }
     if(attempt.status==="PAID"){
       saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;
-      if(attempt.own&&attempt.saleNumber){window.location.href="/pos/receipt/"+encodeURIComponent(attempt.saleNumber)+"?print=1";return;}
+      if(attempt.own&&attempt.saleNumber){window.location.href="/pos/receipt/"+encodeURIComponent(attempt.saleNumber)+"?ticket=1";return;}
       setSumupAttempt(null);saleLock.current=false;setBusy(false);return;
     }
     if(attempt.status==="FAILED"||attempt.status==="REJECTED"){
@@ -439,7 +439,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
       if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;}throw new Error(data.error || "Verkoop opslaan mislukt.");}
       setCart([]);
       setCashReceived("");clearGift();clearLoyalty();
-      window.location.href = `/pos/receipt/${data.saleNumber}?print=1`;
+      window.location.href = `/pos/receipt/${encodeURIComponent(data.saleNumber)}?ticket=1`;
     } catch (e) {
       setError(pendingRequest.current?"Verkoopstatus onzeker. Klik opnieuw op dezelfde verkoop afronden, ook als je winkelmand gewijzigd is.":e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
       if(!pendingRequest.current&&giftCode.trim())setGiftBalance(null);
