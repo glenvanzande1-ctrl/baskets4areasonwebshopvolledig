@@ -1,10 +1,9 @@
 "use client";
 
 import { FormEvent, Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -34,8 +33,14 @@ function LoginForm() {
       return;
     }
 
-    router.push(params.get("next") || (data.role === "CASHIER" ? "/pos" : "/admin"));
-    router.refresh();
+    // Permissions-Policy applies to the loaded document, not SPA navigation.
+    const fallback=data.role==="CASHIER"?"/pos":"/admin";
+    let target=fallback;
+    try {
+      const requested=new URL(params.get("next")||fallback,window.location.origin);
+      if(requested.origin===window.location.origin)target=requested.href;
+    } catch {}
+    window.location.assign(target);
   }
 
   return (

@@ -600,3 +600,8 @@ button, input, select, textarea { max-width: 100%; }
 .barcode-read-status{color:#275f36;line-height:1.35}
 @media(max-width:520px){.barcode-input-row .input{font-size:16px}.barcode-scan-button{padding:9px 10px}.barcode-dialog{padding:14px}}
 .barcode-field>label,.qp-form .barcode-field>label{display:flex;align-items:baseline;gap:5px}
+
+/* Camera scanning in the POS: full-width touch-friendly control below the input. */
+.pos-register--keypad .pos-searchbar{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.pos-register--keypad .pos-searchbar .pos-camera-button{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px}
+.barcode-actions .btn{min-height:46px}

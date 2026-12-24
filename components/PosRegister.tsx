@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Camera } from "lucide-react";
+import BarcodeScanner from "./BarcodeScanner";
 import {splitDiscount,earnedPoints} from "@/lib/loyalty-rules";
 import { keypadValue, lineAmounts, parseManualCents, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
@@ -136,6 +138,8 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   },[sumup,sumupAttempt?.id,sumupReady]);
   const scanLock = useRef(false);
   const [searching, setSearching] = useState(false);
+  const [cameraOpen,setCameraOpen]=useState(false);
+  useEffect(()=>{if(busy||(sumup&&!sumupReady))setCameraOpen(false);},[busy,sumup,sumupReady]);
   const [manualAmount, setManualAmount] = useState("");
   const [manualName, setManualName] = useState("");
   const [manualTaxId, setManualTaxId] = useState("");
@@ -157,12 +161,12 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   const [quickLoading, setQuickLoading] = useState(false);
 
   useEffect(() => {
-    if (busy || quickMode) return;
+    if (busy || quickMode || cameraOpen) return;
     const candidate = query.trim();
     if (!/^\d{6,32}$/.test(candidate) || candidate === lastAutoScan.current) return;
     autoScanTimer.current = setTimeout(() => { void search(true); }, 140);
     return () => { if (autoScanTimer.current) clearTimeout(autoScanTimer.current); };
-  }, [query, busy, quickMode]);
+  }, [query, busy, quickMode, cameraOpen]);
 
   const totalCents = useMemo(() => cart.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0), [cart]);
   const loyaltyDiscount=redeemLoyalty&&loyalty&&totalCents>=loyalty.rewardCents&&!giftCode.trim()?loyalty.rewardCents:0;
@@ -251,7 +255,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
     focusScanner();
   }
 
-  function addItem(item: SearchResult, quantity = 1) {
+  function addItem(item: SearchResult, quantity = 1, refocus = true) {
     if (saleLock.current || quantity <= 0) return;
     setError("");
     setCart((current) => {
@@ -267,7 +271,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
     lastAutoScan.current = "";
     setQuery("");
     setResults([]);
-    focusScanner();
+    if(refocus)focusScanner();
   }
 
   async function saveQuickProduct(e: FormEvent) {
@@ -305,10 +309,52 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
     }
   }
 
+  function openCamera() {
+    if(busy||saleLock.current||scanLock.current||quickMode||pendingRequest.current||(sumup&&!sumupReady))return;
+    if(autoScanTimer.current)clearTimeout(autoScanTimer.current);
+    setQuery("");lastAutoScan.current="";setResults([]);setError("");setCameraOpen(true);
+  }
+
+  async function readCameraBarcode(code:string) {
+    if(scanLock.current||saleLock.current||quickMode||pendingRequest.current||(sumup&&!sumupReady)){
+      return {ok:false,message:"De kassa is bezet. Rond de vorige handeling eerst af."};
+    }
+    scanLock.current=true;
+    setSearching(true);setError("");
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    try {
+      // A camera barcode is an exact product barcode, never a partial name/SKU match.
+      const response=await fetch("/api/pos/search?barcode="+encodeURIComponent(code),{cache:"no-store",signal:controller.signal});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Zoeken mislukt.");
+      if(saleLock.current||pendingRequest.current)return {ok:false,message:"De kassa is bezet."};
+      const item=(data.results as SearchResult[]).find(row=>row.barcode===code&&row.id===data.exact);
+      if(!item){
+        if(code.length>=6&&code.length<=64&&code===code.trim()){
+          setCameraOpen(false);
+          await openQuickProduct(code);
+          return;
+        }
+        return {ok:false,message:"Onbekende barcode. Dit artikel is nog niet beschikbaar in de kassa."};
+      }
+      const nextQty=(cart.find(line=>line.id===item.id)?.quantity??0)+1;
+      if(nextQty>MAX_QUANTITY||(!item.unlimited&&nextQty>item.available)){
+        return {ok:false,message:"Niet genoeg beschikbare voorraad voor "+item.productName+"."};
+      }
+      addItem(item,1,false);
+      return {ok:true,message:item.productName+" · "+euro(item.price)+" toegevoegd ("+nextQty+" in verkoop)."};
+    }catch(e){
+      return {ok:false,message:controller.signal.aborted?"Zoeken duurde te lang. Probeer opnieuw.":e instanceof Error?e.message:"Zoeken mislukt."};
+    }finally{
+      clearTimeout(timeout);scanLock.current=false;setSearching(false);
+    }
+  }
+
   async function search(autoAddExact = false) {
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     const q = query.trim();
-    if (!q || scanLock.current || saleLock.current || quickMode) return;
+    if (!q || scanLock.current || saleLock.current || quickMode || cameraOpen) return;
     if(/^B4L-/i.test(q)){setQuery("");setLoyaltyCode(q.toUpperCase());await checkLoyalty(q);focusScanner();return;}
     scanLock.current = true;
     setSearching(true);
@@ -352,7 +398,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   }
 
   async function completeSale() {
-    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || quickMode || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
@@ -420,6 +466,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
               autoComplete="off"
             />
             <button className="btn" type="submit" disabled={busy || searching}>{searching ? "Zoeken…" : "Zoeken"}</button>
+            <button type="button" className="btn secondary pos-camera-button" disabled={busy||searching||!!quickMode||!!pendingRequest.current||(sumup&&!sumupReady)} onClick={openCamera}><Camera size={19} aria-hidden="true"/> Scan camera</button>
           </form>
 
         </div>
@@ -514,11 +561,13 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
             {!sumupAttempt&&pendingRequest.current&&<button type="button" className="btn secondary" disabled={sumupChecking||sumupStarting.current} onClick={()=>void retrySumupStart()}>Dezelfde aanvraag opnieuw controleren</button>}
           </div>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || (sumup&&!sumupReady) || searching || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
+          <button className="btn pos-complete" type="button" disabled={busy || (sumup&&!sumupReady) || searching || cameraOpen || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
             {busy ? "Bezig…" : pendingRequest.current?"Zelfde verkoop opnieuw controleren":`${sumup&&!giftOnly&&paymentMethod==="CARD"?"Betaal met SumUp":"Verkoop afronden"} · ${euro(dueCents/100)}`}
           </button>
         </div>
       </aside>
+
+      {cameraOpen&&!busy&&<BarcodeScanner continuous onRead={readCameraBarcode} onClose={()=>{setCameraOpen(false);focusScanner();}}/>}
 
       {quickMode && (
         <div className="pos-quick-overlay" role="dialog" aria-modal="true" aria-labelledby="quick-product-title">
