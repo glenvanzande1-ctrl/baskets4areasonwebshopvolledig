@@ -15,3 +15,12 @@ export async function makeReader() {
 export function isScannedBarcode(code:string) {
   return !!code.trim() && code.length<=128 && !/[\x00-\x1f\x7f]/.test(code);
 }
+
+/** Only the existing B4L Code128 customer card format is accepted in card mode.
+ * Never interpret a retail product code, gift voucher, or a card's private URL as a customer card.
+ */
+export function scannedLoyaltyCode(code:string):string|null {
+  if(!isScannedBarcode(code))return null;
+  const normalized=code.trim().toUpperCase();
+  return /^B4L-[A-F0-9]{16}$/.test(normalized)?normalized:null;
+}

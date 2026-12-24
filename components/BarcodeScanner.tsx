@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import type { IScannerControls } from "@zxing/browser";
 
-import { makeReader, isScannedBarcode } from "@/lib/barcode-reader";
+import { makeReader, isScannedBarcode, scannedLoyaltyCode } from "@/lib/barcode-reader";
 
 function cameraError(e: unknown) {
   const name = e instanceof Error ? e.name : "";
@@ -12,10 +12,12 @@ function cameraError(e: unknown) {
 }
 
 type ScanFeedback = {message:string; ok:boolean};
-type Props = {onRead:(code:string)=>void|Promise<ScanFeedback|void>; onClose:()=>void; continuous?:boolean};
+type Props = {onRead:(code:string)=>void|Promise<ScanFeedback|void>; onClose:()=>void; continuous?:boolean; kind?:"barcode"|"loyalty"};
 
-export default function BarcodeScanner({onRead,onClose,continuous=false}: Props) {
+export default function BarcodeScanner({onRead,onClose,continuous=false,kind="barcode"}: Props) {
   const titleId = useId();
+  const loyalty=kind==="loyalty";
+  const scanHint=loyalty?"Houd de volledige barcode van de klantenkaart in beeld.":"Houd de barcode scherp en volledig in beeld.";
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream|null>(null);
@@ -43,6 +45,18 @@ export default function BarcodeScanner({onRead,onClose,continuous=false}: Props)
     if(!armed.current || processing.current)return;
     // Keep barcode text exactly as read, including leading zeroes.
     if(!isScannedBarcode(code))return;
+    if(loyalty){
+      const normalized=scannedLoyaltyCode(code);
+      if(!normalized){
+        setStatus("Dit is geen klantenkaart van Baskets4areason. Richt op de B4L-barcode.");
+        setFeedback({ok:false,message:"Geen klantenkaart"});
+        // With a live camera, continue scanning without opening a second camera session.
+        // For a photo, allow another photo or a fresh camera session.
+        if(!stream.current){armed.current=false;setMode("idle");}
+        return;
+      }
+      code=normalized;
+    }
     armed.current=false;
     if(!continuous){
       stop();
@@ -94,7 +108,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false}: Props)
       if(current!==generation.current){resultControls.stop();return;}
       controls.current=resultControls;
       armed.current=true;
-      setMode("live");setStatus("Houd de barcode scherp en volledig in beeld.");
+      setMode("live");setStatus(scanHint);
     } catch(e) {
       if(current!==generation.current)return;
       stop();setMode("idle");setStatus(cameraError(e));
@@ -140,7 +154,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false}: Props)
   }
   return <dialog ref={dialog} className="barcode-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}}>
     <div className="barcode-dialog-head">
-      <h2 id={titleId}>Barcode scannen</h2>
+      <h2 id={titleId}>{loyalty?"Klantenkaart scannen":"Barcode scannen"}</h2>
       <button className="btn secondary barcode-close" type="button" disabled={mode==="processing"} onClick={close} aria-label="Scanner sluiten">{continuous?"Klaar":"Sluiten"}</button>
     </div>
     <div className="barcode-preview">

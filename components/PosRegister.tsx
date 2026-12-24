@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Camera } from "lucide-react";
 import BarcodeScanner from "./BarcodeScanner";
+import {scannedLoyaltyCode} from "@/lib/barcode-reader";
 import {splitDiscount,earnedPoints} from "@/lib/loyalty-rules";
 import { keypadValue, lineAmounts, parseManualCents, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
@@ -30,22 +31,32 @@ function euro(value: number) {
 
 type SumupAttempt = {id:string;status:string;amountCents:number;own:boolean;saleNumber:string|null};
 const SUMUP_PENDING_KEY="b4a-sumup-pending";
-export default function PosRegister({ taxRates, sumup = false }: { taxRates: QuickTax[]; sumup?:boolean }) {
+export default function PosRegister({ taxRates, sumup = false, testMode=false }: { taxRates: QuickTax[]; sumup?:boolean;testMode?:boolean }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [testCardResult,setTestCardResult]=useState<"paid"|"failed">("paid");
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD">("CARD");
   const [cashReceived, setCashReceived] = useState("");
   const [loyaltyCode,setLoyaltyCode]=useState("");
   const [loyalty,setLoyalty]=useState<{code:string;name:string;points:number;rewardPoints:number;rewardCents:number;pointsPerEuro:number}|null>(null);
   const [redeemLoyalty,setRedeemLoyalty]=useState(false),[loyaltyChecking,setLoyaltyChecking]=useState(false);
+  const loyaltyLookupLock=useRef(false);
+  const loyaltyCameraButton=useRef<HTMLButtonElement>(null);
   async function checkLoyalty(raw=loyaltyCode){
-    if(!raw.trim()||busy||loyaltyChecking)return;
-    setLoyaltyChecking(true);setError("");setLoyalty(null);setRedeemLoyalty(false);
-    try{const r=await fetch("/api/pos/loyalty",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:raw})});const d=await r.json();if(!r.ok)throw new Error(d.error);setLoyalty(d);setLoyaltyCode(d.code)}
-    catch(e){setError(e instanceof Error?e.message:"Kaart niet gevonden.")}finally{setLoyaltyChecking(false)}
+    if(!raw.trim()||busy||saleLock.current||pendingRequest.current||loyaltyLookupLock.current||(sumup&&!sumupReady))return;
+    const code=raw.trim().toUpperCase();
+    loyaltyLookupLock.current=true;
+    setLoyaltyCode(code);setLoyaltyChecking(true);setError("");setLoyalty(null);setRedeemLoyalty(false);setCashReceived("");
+    try{
+      const r=await fetch("/api/pos/loyalty",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code}),cache:"no-store",signal:AbortSignal.timeout(15000)});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||"Kaart niet gevonden.");
+      if(d.code!==code)throw new Error("Klantenkaart kon niet worden gecontroleerd.");
+      setLoyalty(d);setLoyaltyCode(d.code);
+    }catch(e){setError(e instanceof Error?e.message:"Kaart niet gevonden.")}
+    finally{loyaltyLookupLock.current=false;setLoyaltyChecking(false);}
   }
   function clearLoyalty(){setLoyalty(null);setLoyaltyCode("");setRedeemLoyalty(false);setCashReceived("")}
   const [giftCode,setGiftCode]=useState("");
@@ -138,8 +149,9 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   },[sumup,sumupAttempt?.id,sumupReady]);
   const scanLock = useRef(false);
   const [searching, setSearching] = useState(false);
-  const [cameraOpen,setCameraOpen]=useState(false);
-  useEffect(()=>{if(busy||(sumup&&!sumupReady))setCameraOpen(false);},[busy,sumup,sumupReady]);
+  const [cameraTarget,setCameraTarget]=useState<"product"|"loyalty"|null>(null);
+  const cameraOpen=cameraTarget!==null;
+  useEffect(()=>{if(busy||(sumup&&!sumupReady))setCameraTarget(null);},[busy,sumup,sumupReady]);
   const [manualAmount, setManualAmount] = useState("");
   const [manualName, setManualName] = useState("");
   const [manualTaxId, setManualTaxId] = useState("");
@@ -310,12 +322,30 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   }
 
   function openCamera() {
-    if(busy||saleLock.current||scanLock.current||quickMode||pendingRequest.current||(sumup&&!sumupReady))return;
+    if(busy||saleLock.current||scanLock.current||loyaltyLookupLock.current||cameraOpen||quickMode||pendingRequest.current||(sumup&&!sumupReady))return;
     if(autoScanTimer.current)clearTimeout(autoScanTimer.current);
-    setQuery("");lastAutoScan.current="";setResults([]);setError("");setCameraOpen(true);
+    setQuery("");lastAutoScan.current="";setResults([]);setError("");setCameraTarget("product");
+  }
+
+  function openLoyaltyCamera(){
+    if(busy||saleLock.current||scanLock.current||loyaltyLookupLock.current||cameraOpen||quickMode||pendingRequest.current||(sumup&&!sumupReady))return;
+    if(autoScanTimer.current)clearTimeout(autoScanTimer.current);
+    // Pause product autoscan so a pending retail code cannot add an item during card scanning.
+    setQuery("");lastAutoScan.current="";setResults([]);setError("");setCameraTarget("loyalty");
+  }
+  function closeLoyaltyCamera(){
+    setCameraTarget(null);
+    setTimeout(()=>loyaltyCameraButton.current?.focus(),50);
+  }
+  function readLoyaltyCamera(raw:string){
+    const code=scannedLoyaltyCode(raw);
+    if(!code)return;
+    setCameraTarget(null);
+    void checkLoyalty(code);
   }
 
   async function readCameraBarcode(code:string) {
+    if(/^B4L-/i.test(code.trim()))return {ok:false,message:"Dit is een klantenkaart. Gebruik Scan klantenkaart bij Afrekenen."};
     if(scanLock.current||saleLock.current||quickMode||pendingRequest.current||(sumup&&!sumupReady)){
       return {ok:false,message:"De kassa is bezet. Rond de vorige handeling eerst af."};
     }
@@ -332,7 +362,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
       const item=(data.results as SearchResult[]).find(row=>row.barcode===code&&row.id===data.exact);
       if(!item){
         if(code.length>=6&&code.length<=64&&code===code.trim()){
-          setCameraOpen(false);
+          setCameraTarget(null);
           await openQuickProduct(code);
           return;
         }
@@ -354,8 +384,8 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   async function search(autoAddExact = false) {
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     const q = query.trim();
-    if (!q || scanLock.current || saleLock.current || quickMode || cameraOpen) return;
-    if(/^B4L-/i.test(q)){setQuery("");setLoyaltyCode(q.toUpperCase());await checkLoyalty(q);focusScanner();return;}
+    if (!q || scanLock.current || saleLock.current || loyaltyLookupLock.current || pendingRequest.current || quickMode || cameraOpen) return;
+    if(/^B4L-/i.test(q)){setQuery("");await checkLoyalty(q);focusScanner();return;}
     scanLock.current = true;
     setSearching(true);
     lastAutoScan.current = q;
@@ -398,7 +428,8 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
   }
 
   async function completeSale() {
-    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || loyaltyLookupLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if(testMode&&!pendingRequest.current&&!giftOnly&&paymentMethod==="CARD"&&testCardResult==="failed"){setError("TEST: kaartbetaling geweigerd. Geen verkoop of voorraadmutatie uitgevoerd.");return;}
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
     setBusy(true);
@@ -466,7 +497,7 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
               autoComplete="off"
             />
             <button className="btn" type="submit" disabled={busy || searching}>{searching ? "Zoeken…" : "Zoeken"}</button>
-            <button type="button" className="btn secondary pos-camera-button" disabled={busy||searching||!!quickMode||!!pendingRequest.current||(sumup&&!sumupReady)} onClick={openCamera}><Camera size={19} aria-hidden="true"/> Scan camera</button>
+            <button type="button" className="btn secondary pos-camera-button" disabled={busy||searching||loyaltyChecking||cameraOpen||!!quickMode||!!pendingRequest.current||(sumup&&!sumupReady)} onClick={openCamera}><Camera size={19} aria-hidden="true"/> Scan camera</button>
           </form>
 
         </div>
@@ -496,9 +527,9 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
               <button className="text-btn danger" type="button" disabled={busy} onClick={() => setCart((c) => c.filter((x) => x.id !== line.id))}>Verwijder</button>
             </div>
           ))}
-          <button className="pos-reset-sale" type="button" disabled={!cart.length || busy} onClick={() => {
+          <button className="pos-reset-sale" type="button" disabled={!cart.length || busy || loyaltyChecking || cameraOpen} onClick={() => {
             if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
-            if(pendingRequest.current){setError("Controleer eerst de vorige verkoop.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); setManualAmount(""); setManualName(""); focusScanner();
+            if(pendingRequest.current||loyaltyLookupLock.current){setError("Controleer eerst de vorige handeling.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); setManualAmount(""); setManualName(""); focusScanner();
           }}>Winkelmand wissen</button>
         </div>
       </section>
@@ -533,17 +564,35 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
       <aside className="pos-checkout pos-checkout--revamp">
         <div className="pos-checkout-card">
           <div className="pos-section-head"><h2>Afrekenen</h2><span>{giftOnly?"Cadeaubon":paymentMethod === "CARD" ? "Kaartbetaling" : "Cashbetaling"}</span></div>
-          <div className="loyalty-pos"><label>Klantenkaart</label><div className="gift-code-row"><input className="input" placeholder="Scan B4L-… of typ code" value={loyaltyCode} disabled={busy||loyaltyChecking} onChange={e=>{setLoyaltyCode(e.target.value.toUpperCase());setLoyalty(null);setRedeemLoyalty(false)}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();checkLoyalty()}}}/><button type="button" className="btn secondary" disabled={busy||loyaltyChecking||!loyaltyCode.trim()} onClick={()=>checkLoyalty()}>Zoeken</button></div>{loyalty&&<><p><strong>{loyalty.name}</strong> · {loyalty.points} punten</p><p>Deze verkoop: +{earnedPoints(totalCents-loyaltyDiscount,loyalty.pointsPerEuro)} punten</p><label className="loyalty-check"><input type="checkbox" checked={redeemLoyalty} disabled={busy||loyalty.points<loyalty.rewardPoints||totalCents<loyalty.rewardCents||!!giftCode.trim()} onChange={e=>{setRedeemLoyalty(e.target.checked);setCashReceived("")}}/> {loyalty.rewardPoints} punten inwisselen voor {euro(loyalty.rewardCents/100)}</label>{redeemLoyalty&&!loyaltyDiscount&&<p className="error">De beloning kan niet op deze mand worden toegepast.</p>}</>}{loyaltyCode&&<button type="button" className="text-btn" onClick={clearLoyalty} disabled={busy}>Kaart verwijderen</button>}</div>
+          {testMode&&<p className="test-payment-note">Testverkoop: kaart en cash worden gesimuleerd. Geen terminal of Billit.</p>}
+          <div className="loyalty-pos">
+            <label htmlFor="pos-loyalty-code">Klantenkaart</label>
+            <div className="gift-code-row">
+              <input id="pos-loyalty-code" className="input" placeholder="Scan B4L-… of typ code" value={loyaltyCode}
+                disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current}
+                onChange={e=>{setLoyaltyCode(e.target.value.toUpperCase());setLoyalty(null);setRedeemLoyalty(false);setCashReceived("");}}
+                onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void checkLoyalty()}}}/>
+              <button type="button" className="btn secondary" disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current||!loyaltyCode.trim()} onClick={()=>void checkLoyalty()}>{loyaltyChecking?"Zoeken…":"Zoeken"}</button>
+            </div>
+            <button ref={loyaltyCameraButton} type="button" className="btn secondary" style={{width:"100%",minHeight:48,marginTop:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}
+              disabled={busy||searching||loyaltyChecking||cameraOpen||!!quickMode||!!pendingRequest.current||(sumup&&!sumupReady)} onClick={openLoyaltyCamera}>
+              <Camera size={19} aria-hidden="true"/> Scan klantenkaart
+            </button>
+            {loyaltyChecking&&<p role="status">Klantenkaart controleren…</p>}
+            {loyalty&&<><p role="status"><strong>{loyalty.name}</strong> · {loyalty.points} punten</p><p>Deze verkoop: +{earnedPoints(totalCents-loyaltyDiscount,loyalty.pointsPerEuro)} punten</p><label className="loyalty-check"><input type="checkbox" checked={redeemLoyalty} disabled={busy||!!pendingRequest.current||loyalty.points<loyalty.rewardPoints||totalCents<loyalty.rewardCents||!!giftCode.trim()} onChange={e=>{setRedeemLoyalty(e.target.checked);setCashReceived("")}}/> {loyalty.rewardPoints} punten inwisselen voor {euro(loyalty.rewardCents/100)}</label>{redeemLoyalty&&!loyaltyDiscount&&<p className="error">De beloning kan niet op deze mand worden toegepast.</p>}</>}
+            {loyaltyCode&&<button type="button" className="text-btn" onClick={clearLoyalty} disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current}>Kaart verwijderen</button>}
+          </div>
           {loyaltyDiscount>0&&<div className="pos-tax"><span>Puntenkorting</span><strong>− {euro(loyaltyDiscount/100)}</strong></div>}
           <div className="pos-total"><span>Totaal</span><strong>{euro(total)}</strong></div>
           {taxRows.map(([rate, amount]) => <div className="pos-tax" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
 
           <div className="gift-checkout-pos"><label>Cadeauboncode</label><div className="gift-code-row"><input className="input" placeholder="B4A-GC-…" value={giftCode} disabled={busy||giftChecking} onChange={e=>{setGiftCode(e.target.value.toUpperCase());setGiftBalance(null);setRedeemLoyalty(false);setCashReceived("");}}/><button className="btn secondary" type="button" disabled={busy||giftChecking||!giftCode.trim()} onClick={checkGift}>{giftChecking?"…":"Toepassen"}</button></div>{giftBalance!==null&&<div className="gift-applied"><p>Saldo: {euro(giftBalance/100)}</p><p>Cadeaubon: − {euro(giftPaidCents/100)}</p><p>Nog te betalen: <strong>{euro(dueCents/100)}</strong></p><button className="text-btn" type="button" disabled={busy} onClick={clearGift}>Verwijderen</button></div>}</div>
           {!giftOnly&&<div className="pos-payments">
-            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>{sumup?"Kaart · SumUp":"Kaart"}</button>
+            <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CARD" ? "active" : ""}`} onClick={() => setPaymentMethod("CARD")}>{testMode?"Kaart · TEST":sumup?"Kaart · SumUp":"Kaart"}</button>
             <button type="button" disabled={busy} className={`pay-choice ${paymentMethod === "CASH" ? "active" : ""}`} onClick={() => setPaymentMethod("CASH")}>Cash</button>
           </div>}
 
+          {testMode&&!giftOnly&&paymentMethod==="CARD"&&<label className="pos-free-label">Simuleer kaartbetaling<select className="input" value={testCardResult} disabled={busy} onChange={e=>setTestCardResult(e.target.value==="failed"?"failed":"paid")}><option value="paid">Geslaagd</option><option value="failed">Geweigerd</option></select></label>}
           {!giftOnly && paymentMethod === "CASH" && (
             <div className="cash-box">
               <label>Ontvangen bedrag
@@ -567,7 +616,8 @@ export default function PosRegister({ taxRates, sumup = false }: { taxRates: Qui
         </div>
       </aside>
 
-      {cameraOpen&&!busy&&<BarcodeScanner continuous onRead={readCameraBarcode} onClose={()=>{setCameraOpen(false);focusScanner();}}/>}
+      {cameraTarget==="product"&&!busy&&<BarcodeScanner key="product" continuous onRead={readCameraBarcode} onClose={()=>{setCameraTarget(null);focusScanner();}}/>}
+      {cameraTarget==="loyalty"&&!busy&&<BarcodeScanner key="loyalty" kind="loyalty" onRead={readLoyaltyCamera} onClose={closeLoyaltyCamera}/>}
 
       {quickMode && (
         <div className="pos-quick-overlay" role="dialog" aria-modal="true" aria-labelledby="quick-product-title">
