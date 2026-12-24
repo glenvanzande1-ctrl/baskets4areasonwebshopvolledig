@@ -30,13 +30,27 @@ export function emailTestConfigured(type:EmailTestType){
  const from=(marketing?(process.env.NEWSLETTER_FROM||process.env.EMAIL_FROM):process.env.EMAIL_FROM)?.trim();
  return {key:process.env.RESEND_API_KEY?.trim(),from};
 }
+// Keep only the provider's error fields, not its raw response or headers.
+export function describeResendError(status:number,data:unknown,key:string){
+ const d=data&&typeof data==="object"?data as {name?:unknown;message?:unknown}:null;
+ const raw=typeof d?.message==="string"?d.message:"";
+ const clean=(value:string)=>value.split(key).join("[API-sleutel verborgen]")
+  .replace(/\bre_[A-Za-z0-9_-]+/gi,"[API-sleutel verborgen]")
+  .replace(/Bearer\s+[^\s,;]+/gi,"Bearer [verborgen]")
+  .replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,400);
+ const name=typeof d?.name==="string"&&/^[a-z_]{1,60}$/.test(d.name)?clean(d.name):"";
+ return "Resend HTTP "+status+(name?" ("+name+")":"")+(raw?": "+clean(raw):". Geen specifieke fouttekst ontvangen. Controleer Resend > Logs.");
+}
+
 export async function sendExampleMail(type:EmailTestType,email:string,idempotency:string){
  const {key,from}=emailTestConfigured(type);
  if(!key||!from)return {ok:false as const,status:503,error:"Resend is niet volledig ingesteld. Controleer RESEND_API_KEY en EMAIL_FROM."};
+ if(/^["']|["']$/.test(key))return {ok:false as const,status:503,error:"RESEND_API_KEY bevat letterlijke aanhalingstekens. Verwijder deze in Vercel en deploy opnieuw."};
+ if(/^(["']).*\1$/.test(from))return {ok:false as const,status:503,error:"EMAIL_FROM/NEWSLETTER_FROM bevat aanhalingstekens rond de volledige waarde. Verwijder deze in Vercel en deploy opnieuw."};
  if(isTestMode()&&!testMailAddress())return {ok:false as const,status:503,error:"Deze afzonderlijke testinstallatie vereist TEST_EMAIL_TO."};
  const recipient=isTestMode()?testMailAddress()!:email;
  const result=await resendFetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idempotency},signal:AbortSignal.timeout(15000),body:JSON.stringify({from,to:[recipient],...exampleMail(type)})});
  const data=await result.json().catch(()=>null);
- if(!result.ok||typeof data?.id!=="string")return {ok:false as const,status:502,error:"Resend bevestigde de testmail niet (HTTP "+result.status+"). Controleer je afzender en Resend-dashboard."};
+ if(!result.ok||typeof data?.id!=="string")return {ok:false as const,status:502,error:describeResendError(result.status,data,key)};
  return {ok:true as const,recipient,id:data.id as string};
 }

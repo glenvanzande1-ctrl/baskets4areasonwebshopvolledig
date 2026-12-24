@@ -60,3 +60,22 @@ test("only Resend is contacted, test receipt with PDF, stable retry and honest f
   delete process.env.RESEND_API_KEY;assert.equal((await POST(req())).status,503);
  }finally{globalThis.fetch=saved;for(const [k,v] of Object.entries(before))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });
+
+test("test errors show safe provider details without exposing API keys",async()=>{
+ const saved=globalThis.fetch;
+ const env={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM};
+ process.env.RESEND_API_KEY="re_fakeSecret123";process.env.EMAIL_FROM="store@example.com";
+ try{
+  globalThis.fetch=async()=>Response.json({name:"validation_error",message:"Invalid from address; Bearer re_fakeSecret123"},{status:400});
+  const response=await POST(req());
+  assert.equal(response.status,502);
+  const data=await response.json();
+  assert.match(data.error,/HTTP 400.*validation_error.*Invalid from address/);
+  assert.doesNotMatch(data.error,/re_fakeSecret123/);
+  globalThis.fetch=async()=>{throw new Error("should not send quoted env values");};
+  process.env.EMAIL_FROM='"Baskets4areason <store@example.com>"';
+  const config=await POST(req());assert.equal(config.status,503);assert.match((await config.json()).error,/aanhalingstekens/);
+  process.env.EMAIL_FROM="store@example.com";process.env.RESEND_API_KEY='"re_fakeSecret123"';
+  const secret=await POST(req());assert.equal(secret.status,503);assert.match((await secret.json()).error,/aanhalingstekens/);
+ }finally{globalThis.fetch=saved;for(const [k,v] of Object.entries(env))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+});
