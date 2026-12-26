@@ -2,18 +2,21 @@ import { requireAdminPage } from "@/lib/admin-page";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import ProductForm from "@/components/ProductForm";
+import {parseProductSearch,productSearchHref,type ProductSearchParams} from "@/lib/admin-product-search";
 
 export default async function EditProductPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<ProductSearchParams>;
 }) {
   await requireAdminPage();
   
   const { id } = await params;
-  const { created } = await searchParams;
+  const query = await searchParams;
+  const { created } = query;
+  const backHref = productSearchHref(parseProductSearch(query));
 
   const [product, taxRates, categories] = await Promise.all([
     prisma.product.findUnique({
@@ -64,7 +67,7 @@ export default async function EditProductPage({
   return (
     <main className="admin-shell">
       <section className="admin-card">
-        <a className="back" href="/admin/products">← Producten</a>
+        <a className="back" href={backHref}>← Producten</a>
         <h1>Product wijzigen</h1>
         {created === "1" && (
           <p className="success-box">

@@ -1,0 +1,15 @@
+/* Scoped to the products and variants overview. */
+.product-list-search{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;padding:16px;margin:18px 0;background:#f7f8fa;border:1px solid #e1e4e8;border-radius:9px}
+.product-list-search label{display:grid;gap:6px;min-width:0;color:#333b45;font-size:12px;font-weight:700;flex:0 1 175px}
+.product-list-search label.product-list-search-query{flex:1 1 290px}
+.product-list-search .input{margin:0;width:100%;min-width:0;height:44px;font-size:14px}
+.product-list-search-input{position:relative;min-width:0}
+.product-list-search-input>svg{position:absolute;left:12px;top:13px;color:#77818c;pointer-events:none}
+.product-list-search-input .input{padding-left:38px}
+.product-list-search-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.product-list-search-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;white-space:nowrap;margin:0}
+.product-list-search-count{margin:15px 0;color:#333b45;font-size:13px}
+.product-list-variant-matches{display:grid;gap:5px;margin-top:6px;color:#515763;font-size:12px}
+.product-list-variant-matches>div{border-left:2px solid #bd9b65;padding-left:7px;overflow-wrap:anywhere}
+.product-list-variant-matches small{display:block;color:#69717d;font-size:11px}
+@media(max-width:600px){.product-list-search{padding:12px;gap:10px}.product-list-search label.product-list-search-query,.product-list-search label{flex:1 1 100%}.product-list-search-actions{width:100%}.product-list-search-actions .btn{flex:1}}
