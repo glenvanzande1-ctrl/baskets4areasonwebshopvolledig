@@ -1,0 +1,17 @@
+/* Only the webshop order overview. */
+.order-search{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;padding:16px;margin:18px 0;background:#f7f8fa;border:1px solid #e1e4e8;border-radius:9px}
+.order-search label{display:grid;gap:6px;min-width:0;color:#333b45;font-size:12px;font-weight:700}
+.order-search-text{flex:1 1 270px}.order-search-date{flex:0 1 180px}
+.order-search .input{margin:0;width:100%;min-width:0;height:44px;font-size:14px}
+.order-search-input{position:relative;min-width:0}
+.order-search-input>svg{position:absolute;left:12px;top:13px;color:#77818c;pointer-events:none}
+.order-search-input .input{padding-left:38px}
+.order-search-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.order-search-actions .btn,.order-search-pagination .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;white-space:nowrap;margin:0}
+.order-search-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0;color:#333b45;font-size:13px}
+.order-search-empty{display:grid;justify-items:center;gap:10px;padding:40px 18px;border:1px dashed #dce0e5;border-radius:9px;color:#64707c;text-align:center}
+.order-search-empty strong{color:#333b45}
+.order-search-error{background:#fae3e1;color:#9c2a22;padding:12px;border-radius:8px}
+.order-search-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:22px 0 2px;font-size:13px;color:#515763}
+.order-page-disabled{display:inline-flex;align-items:center;gap:6px;color:#969ca4;padding:10px 12px}
+@media(max-width:600px){.order-search{padding:12px;gap:10px}.order-search-text,.order-search-date{flex:1 1 100%}.order-search-actions{width:100%}.order-search-actions .btn{flex:1}.order-search-pagination{gap:7px}.order-search-pagination .btn,.order-page-disabled{padding:8px}}
