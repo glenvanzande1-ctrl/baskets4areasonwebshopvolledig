@@ -17,7 +17,6 @@ export async function GET() {
   if (!location) return NextResponse.json({ error: "Geen voorraadlocatie." }, { status: 400 });
 
   const categories = await prisma.category.findMany({
-    where: { active: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true, name: true },
   });

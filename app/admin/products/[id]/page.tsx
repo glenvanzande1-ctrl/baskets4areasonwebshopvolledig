@@ -31,7 +31,6 @@ export default async function EditProductPage({
       orderBy: { percentage: "asc" },
     }),
     prisma.category.findMany({
-      where: { active: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
   ]);
@@ -76,7 +75,7 @@ export default async function EditProductPage({
         )}
         <ProductForm
           initial={initial}
-          categories={categories}
+          categories={categories.map(c=>({id:c.id,name:c.name+(c.active?"":" (verborgen webshop)")}))}
           taxRates={taxRates.map((t) => ({
             id: t.id,
             name: t.name,

@@ -7,7 +7,7 @@ import BarcodeField from "@/components/BarcodeField";
 
 type ImageItem = { id: string; url: string; altText: string | null; sortOrder: number };
 type Variant = { id: string; sku: string; barcode: string; name: string; price: string; taxRateId: string; taxName: string; active: boolean; trackInventory: boolean; onHand: number; reserved: number; minStock: number };
-export type QuickProduct = { id: string; name: string; description: string; active: boolean; categoryId: string | null; categoryName: string; slug: string; images: ImageItem[]; variants: Variant[] };
+export type QuickProduct = { id: string; name: string; description: string; active: boolean; categoryId: string | null; categoryName: string; categoryActive?:boolean; slug: string; images: ImageItem[]; variants: Variant[] };
 type Category = { id: string; name: string };
 type Tax = { id: string; name: string; percentage: string };
 type Location = { id: string; name: string } | null;
@@ -211,7 +211,7 @@ function ProductCard({ product, location, edit, onUpdated }: { product: QuickPro
   return <article className="qp-product">
     <div className="qp-product-top">
       <button className="qp-thumb" type="button" onClick={edit} aria-label={`Foto’s beheren van ${product.name}`}>{product.images[0] ? <img src={product.images[0].url} alt={product.images[0].altText || product.name}/> : <span aria-hidden="true">▧</span>}</button>
-      <div className="qp-product-info"><span className="qp-category">{product.categoryName || "Geen categorie"}</span><h3>{product.name}</h3><strong>{price}</strong><span className={`qp-status ${product.active&&product.variants.some(v=>v.active)?"qp-live":"qp-hidden"}`}>{product.active&&product.variants.some(v=>v.active)?"Zichtbaar":"Verborgen"}</span></div>
+      <div className="qp-product-info"><span className="qp-category">{product.categoryName || "Geen categorie"}</span><h3>{product.name}</h3><strong>{price}</strong><span className={`qp-status ${product.active&&product.categoryActive!==false&&product.variants.some(v=>v.active)?"qp-live":"qp-hidden"}`}>{product.active&&product.categoryActive!==false&&product.variants.some(v=>v.active)?"Zichtbaar":"Verborgen"}</span></div>
       <button className="btn secondary qp-edit" type="button" onClick={edit}>Wijzigen</button>
     </div>
     <div className="qp-stock-list">{product.variants.map(original=>{

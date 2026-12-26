@@ -14,6 +14,7 @@ export default function CategoriesPage() {
   const [selected,setSelected]=useState<string[]>([]);
   const [saving,setSaving]=useState(false);
   const [filter,setFilter]=useState("");
+  const [changing,setChanging]=useState<string|null>(null);
 
   async function load(){
     const [r,p]=await Promise.all([
@@ -33,10 +34,23 @@ export default function CategoriesPage() {
     setName(""); setSuccess("Categorie toegevoegd."); await load();
   }
   async function remove(id:string){
-    if(!confirm("Categorie verwijderen? Producten blijven bestaan zonder categorie."))return;
+    if(!confirm("Categorie verwijderen? Producten blijven bestaan zonder categorie en kunnen daardoor opnieuw zichtbaar worden in de webshop."))return;
     await fetch(`/api/admin/categories?id=${id}`,{method:"DELETE"});
     if(editing===id)setEditing(null);
     await load();
+  }
+  async function toggleVisibility(c:C){
+    const active=!c.active;
+    if(!window.confirm(active?`Categorie "${c.name}" opnieuw tonen in de webshop? Individueel verborgen producten blijven verborgen.`:`Categorie "${c.name}" en haar ${c.productCount} product(en) verbergen voor webshopklanten? De kassa blijft beschikbaar.`))return;
+    setChanging(c.id);setError("");setSuccess("");
+    try{
+      const r=await fetch("/api/admin/categories",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id:c.id,active})});
+      const data=await r.json();
+      if(!r.ok||data.active!==active)throw new Error(data.error||"Status wijzigen mislukt.");
+      setItems(current=>current.map(item=>item.id===c.id?{...item,active}:item));
+      setSuccess(active?"Categorie opnieuw zichtbaar in de webshop.":"Categorie verborgen voor webshopklanten.");
+    }catch(e){setError(e instanceof Error?e.message:"Status wijzigen mislukt.")}
+    finally{setChanging(null);}
   }
   function openProducts(c:C){
     setEditing(c.id);
@@ -62,10 +76,10 @@ export default function CategoriesPage() {
   return <main className="admin-shell"><section className="admin-card">
     <a className="back" href="/admin">← Beheer</a>
     <h1>Categorieën</h1>
-    <p className="muted">Een categorie kan onbeperkt producten bevatten. Beheer hieronder eenvoudig alle producttoewijzingen.</p>
+    <p className="muted">Beheer producttoewijzingen en de zichtbaarheid van categorieën in de webshop. Verborgen categorieën blijven beschikbaar in de fysieke kassa.</p>
     <form className="inline-form" onSubmit={add}><input className="input" value={name} onChange={e=>setName(e.target.value)} required placeholder="bv. Ontbijtmanden"/><button className="btn">Toevoegen</button></form>
     {error&&<p className="error">{error}</p>}{success&&<p className="success-message">✓ {success}</p>}
-    <div className="category-list">{items.map(c=><div className="category-row" key={c.id}><div><strong>{c.name}</strong><div className="small muted">{c.productCount} product(en) · {c.slug}</div></div><div style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="btn secondary" type="button" onClick={()=>openProducts(c)}>Producten beheren</button><button className="text-btn danger" onClick={()=>remove(c.id)}>Verwijderen</button></div></div>)}</div>
+    <div className="category-list">{items.map(c=><div className="category-row" key={c.id}><div><strong>{c.name}</strong> <span className={`badge ${c.active?"ok":"off"}`}>{c.active?"Zichtbaar webshop":"Verborgen webshop"}</span><div className="small muted">{c.productCount} product(en) · {c.slug}</div></div><div style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="btn secondary" type="button" disabled={changing!==null||saving} onClick={()=>toggleVisibility(c)}>{changing===c.id?"Bezig…":c.active?"Inactief zetten":"Activeren"}</button><button className="btn secondary" type="button" onClick={()=>openProducts(c)}>Producten beheren</button><button className="text-btn danger" disabled={changing!==null||saving} onClick={()=>remove(c.id)}>Verwijderen</button></div></div>)}</div>
 
     {activeCategory&&<div className="admin-card" style={{marginTop:24,padding:20}}>
       <div className="topbar"><div><span className="eyebrow">Categorie</span><h2>{activeCategory.name}</h2><p className="muted">Selecteer zoveel producten als je wilt. Er is geen limiet.</p></div><button type="button" className="text-btn" onClick={()=>setEditing(null)}>Sluiten</button></div>

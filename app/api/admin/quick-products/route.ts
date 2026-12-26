@@ -16,7 +16,7 @@ export async function POST(req: Request) {
       // Een retry na een verbroken verbinding mag geen tweede product of voorraadmutatie maken.
       const existing = await tx.product.findUnique({ where: { id: d.requestId }, select: { id: true } });
       if (existing) return existing;
-      if (d.categoryId && !await tx.category.findFirst({ where: { id: d.categoryId, active: true } })) throw new Error("CATEGORY");
+      if (d.categoryId && !await tx.category.findFirst({ where: { id: d.categoryId } })) throw new Error("CATEGORY");
       if (!await tx.taxRate.findFirst({ where: { id: d.taxRateId, active: true } })) throw new Error("TAX");
       const location = d.trackInventory ? await tx.inventoryLocation.findFirst({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] }) : null;
       if (d.trackInventory && !location) throw new Error("LOCATION");

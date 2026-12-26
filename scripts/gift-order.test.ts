@@ -12,12 +12,13 @@ Module._load=function(request:string,...args:any[]){
 const {createPendingOrder,applyMollieStatus}=require("../lib/orders") as typeof import("../lib/orders");
 Module._load=originalLoad;
 let voucher:any,order:any,use:any,payment:any,cartDeleted:boolean;
+let category:{active:boolean}|null=null;
 let loyalty={id:"loyalty",customerId:"customer",points:150,verifiedAt:new Date(),active:true};let ledger=new Map<string,any>();
 const patch=(obj:any,data:any)=>{for(const [k,v] of Object.entries(data) as any){if(v&&typeof v==="object"&&"increment" in v)obj[k]+=v.increment;else if(v&&typeof v==="object"&&"decrement" in v)obj[k]-=v.decrement;else obj[k]=v;}return{...obj};};
 function reset(balance:number){voucher={id:"gift",balanceCents:balance,reservedCents:0,status:"ACTIVE",expiresAt:new Date(Date.now()+86400000)};order=null;use=null;payment=null;cartDeleted=false;}
 const tx:any={
  customer:{findUniqueOrThrow:async()=>({email:"test@example.invalid",firstName:"Test",lastName:"User"})},
- cart:{findUniqueOrThrow:async()=>({items:[{variantId:"v",quantity:1,variant:{id:"v",sku:"SKU",barcode:null,price:"30.00",active:true,trackInventory:false,product:{name:"Test product",active:true},taxRate:{percentage:21}}}]})},
+ cart:{findUniqueOrThrow:async()=>({items:[{variantId:"v",quantity:1,variant:{id:"v",sku:"SKU",barcode:null,price:"30.00",active:true,trackInventory:false,product:{name:"Test product",active:true,category},taxRate:{percentage:21}}}]})},
  inventoryLocation:{findFirst:async()=>({id:"store"})},
  inventoryReservation:{findMany:async()=>[]},
  order:{
@@ -81,4 +82,12 @@ test("webshop: canceled checkout releases points, no earn",async()=>{
  await createPendingOrder("customer","cart",{fulfillmentMethod:"PICKUP",loyaltyCardId:"loyalty",redeemLoyalty:true,expectedLoyaltyCents:500});
  await applyMollieStatus({id:"mp",status:"canceled" as const,metadata:{orderId:"order"},amount:{currency:"EUR",value:"25.00"}});
  assert.equal(loyalty.points,150);assert.equal(ledger.size,2);
+});
+
+test("new webshop checkout refuses a hidden category before creating an order or using a voucher",async()=>{
+ reset(5000);category={active:false};
+ try{
+  await assert.rejects(createPendingOrder("customer","cart",{fulfillmentMethod:"PICKUP",giftCode:code,expectedGiftCents:3000}),/niet meer beschikbaar/);
+  assert.equal(order,null);assert.equal(use,null);assert.equal(voucher.balanceCents,5000);
+ }finally{category=null;}
 });

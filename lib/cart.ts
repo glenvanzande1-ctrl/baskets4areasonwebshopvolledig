@@ -33,7 +33,7 @@ export async function readCart() {
         include: {
           variant: {
             include: {
-              product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } },
+              product: { include: { category: { select: { active: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1 } } },
               taxRate: true,
               inventoryStocks: { include: { location: true } },
             },

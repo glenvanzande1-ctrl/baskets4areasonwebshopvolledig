@@ -1,6 +1,7 @@
 import { Prisma, FulfillmentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
+import {isShopVariantVisible} from "@/lib/shop-visibility";
 import type { MolliePayment } from "@/lib/mollie";
 import { validateDiscount } from "@/lib/discounts";
 import { getStoreSettings, postalCodes } from "@/lib/store-settings";
@@ -42,7 +43,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
     const cart = await tx.cart.findUniqueOrThrow({
       where: { id: cartId },
-      include: { items: { include: { variant: { include: { product: true, taxRate: true } } } } },
+      include: { items: { include: { variant: { include: { product: { include: { category: { select: { active: true } } } }, taxRate: true } } } } },
     });
     if (!cart.items.length) throw new Error("Je winkelmand is leeg.");
     if(options.fulfillmentMethod === "PICKUP" && !settings.pickupEnabled) throw new Error("Afhalen is momenteel niet beschikbaar.");
@@ -62,7 +63,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     }>;
     let subtotalCents = 0;
     for (const item of cart.items) {
-      if (!item.variant.active || !item.variant.product.active) throw new Error(`${item.variant.product.name} is niet meer beschikbaar.`);
+      if (!isShopVariantVisible(item.variant)) throw new Error(`${item.variant.product.name} is niet meer beschikbaar.`);
       if (item.variant.trackInventory) {
         const stock = await tx.inventoryStock.upsert({
           where: { variantId_locationId: { variantId: item.variantId, locationId: location.id } },

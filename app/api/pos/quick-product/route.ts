@@ -19,7 +19,7 @@ export async function GET() {
 
   const [taxRates, categories] = await Promise.all([
     prisma.taxRate.findMany({ where: { active: true }, orderBy: { percentage: "asc" } }),
-    prisma.category.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
   ]);
 
   return NextResponse.json({
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   if (!taxRate) return NextResponse.json({ error: "Ongeldig BTW-tarief." }, { status: 400 });
 
   if (d.categoryId) {
-    const category = await prisma.category.findFirst({ where: { id: d.categoryId, active: true }, select: { id: true } });
+    const category = await prisma.category.findFirst({ where: { id: d.categoryId }, select: { id: true } });
     if (!category) return NextResponse.json({ error: "Ongeldige categorie." }, { status: 400 });
   }
 

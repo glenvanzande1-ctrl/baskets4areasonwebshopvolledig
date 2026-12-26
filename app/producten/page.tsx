@@ -2,6 +2,7 @@ import StoreHeader from "@/components/StoreHeader";
 import StoreFooter from "@/components/StoreFooter";
 import StoreProductCard from "@/components/StoreProductCard";
 import { prisma } from "@/lib/db";
+import {shopProductWhere} from "@/lib/shop-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +13,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     prisma.category.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.product.findMany({
       where: {
-        active: true,
-        ...(categorie ? { category: { slug: categorie } } : {}),
-        ...(query ? { OR: [{ name: { contains: query, mode: "insensitive" } }, { description: { contains: query, mode: "insensitive" } }] } : {}),
-        variants: { some: { active: true } },
+        AND: [
+          shopProductWhere,
+          ...(categorie ? [{ category: { is: { slug: categorie } } }] : []),
+          ...(query ? [{ OR: [{ name: { contains: query, mode: "insensitive" as const } }, { description: { contains: query, mode: "insensitive" as const } }] }] : []),
+          { variants: { some: { active: true } } },
+        ],
       },
       include: {
         category: true,

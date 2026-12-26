@@ -24,7 +24,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       include: { category: true, variants: { include: { taxRate: true }, orderBy: { createdAt: "asc" } } },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
-    prisma.category.findMany({select:{id:true,name:true},orderBy:{name:"asc"}}),
+    prisma.category.findMany({select:{id:true,name:true,active:true},orderBy:{name:"asc"}}),
   ]);
   const hasFilter=!!(filters.q||filters.category||filters.status);
 
@@ -46,7 +46,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       </label>
       <label htmlFor="product-category">Categorie
         <select className="input" id="product-category" name="category" defaultValue={filters.category}>
-          <option value="">Alle categorieën</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value="">Alle categorieën</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}{!c.active?" (verborgen webshop)":""}</option>)}
           {!!filters.category&&!categories.some(c=>c.id===filters.category)&&<option value={filters.category}>Onbekende categorie</option>}
         </select>
       </label>
@@ -61,7 +61,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
         const prices = p.variants.map(v => Number(v.price));
         const matching=matchingProductVariants(p.variants,filters.q);
         const priceText = prices.length ? (Math.min(...prices) === Math.max(...prices) ? `€ ${Math.min(...prices).toFixed(2)}` : `€ ${Math.min(...prices).toFixed(2)} – € ${Math.max(...prices).toFixed(2)}`) : "—";
-        return <tr key={p.id}><td data-label="Product"><strong>{p.name}</strong><div className="small muted">{p.slug}</div></td><td data-label="Categorie">{p.category?.name ?? "—"}</td><td data-label="Varianten">{p.variants.length}{matching.length>0&&<div className="product-list-variant-matches">{matching.slice(0,3).map(v=><div key={v.id}><strong>{[v.color,v.size,v.weightGrams? v.weightGrams+" g":null].filter(Boolean).join(" · ")||"Standaard"}</strong><small>SKU: {v.sku}{v.barcode?" · Barcode: "+v.barcode:""}</small></div>)}{matching.length>3&&<small>+ {matching.length-3} andere overeenkomsten</small>}</div>}</td><td data-label="Prijs">{priceText}</td><td data-label="Status"><span className={`badge ${p.active ? "ok" : "off"}`}>{p.active ? "Actief" : "Verborgen"}</span></td><td data-label="Actie"><a className="link" href={productSearchHref(filters,`/admin/products/${p.id}`)}>Wijzigen →</a></td></tr>
+        return <tr key={p.id}><td data-label="Product"><strong>{p.name}</strong><div className="small muted">{p.slug}</div></td><td data-label="Categorie">{p.category?.name ?? "—"}{p.category?.active===false&&<div className="small muted">Verborgen in webshop</div>}</td><td data-label="Varianten">{p.variants.length}{matching.length>0&&<div className="product-list-variant-matches">{matching.slice(0,3).map(v=><div key={v.id}><strong>{[v.color,v.size,v.weightGrams? v.weightGrams+" g":null].filter(Boolean).join(" · ")||"Standaard"}</strong><small>SKU: {v.sku}{v.barcode?" · Barcode: "+v.barcode:""}</small></div>)}{matching.length>3&&<small>+ {matching.length-3} andere overeenkomsten</small>}</div>}</td><td data-label="Prijs">{priceText}</td><td data-label="Status"><span className={`badge ${p.active ? "ok" : "off"}`}>{p.active ? "Actief" : "Verborgen"}</span></td><td data-label="Actie"><a className="link" href={productSearchHref(filters,`/admin/products/${p.id}`)}>Wijzigen →</a></td></tr>
       })}
     </tbody></table></div>
   </section></main>;

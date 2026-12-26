@@ -3,6 +3,7 @@ import StoreHeader from "@/components/StoreHeader";
 import StoreFooter from "@/components/StoreFooter";
 import StoreProductCard from "@/components/StoreProductCard";
 import { prisma } from "@/lib/db";
+import {shopProductWhere} from "@/lib/shop-visibility";
 
 function price(value: { toString(): string } | undefined) {
   if (!value) return null;
@@ -12,7 +13,7 @@ function price(value: { toString(): string } | undefined) {
 export default async function StoreHome() {
   const [products, categories] = await Promise.all([
     prisma.product.findMany({
-      where: { active: true, variants: { some: { active: true } } },
+      where: { ...shopProductWhere, variants: { some: { active: true } } },
       include: {
         category: true,
         images: { orderBy: { sortOrder: "asc" }, take: 1 },

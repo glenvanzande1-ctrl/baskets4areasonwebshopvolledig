@@ -15,7 +15,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const slug = await prisma.$transaction(async tx => {
       const product = await tx.product.findUnique({ where: { id }, select: { slug: true, categoryId: true } });
       if (!product) throw new Error("NOT_FOUND");
-      if (fields.categoryId && fields.categoryId !== product.categoryId && !await tx.category.findFirst({ where: { id: fields.categoryId, active: true } })) throw new Error("CATEGORY");
+      if (fields.categoryId && fields.categoryId !== product.categoryId && !await tx.category.findFirst({ where: { id: fields.categoryId } })) throw new Error("CATEGORY");
       if (variant) {
         const current = await tx.productVariant.findFirst({ where: { id: variant.id, productId: id }, select: { id: true, taxRateId: true } });
         if (!current) throw new Error("VARIANT");
