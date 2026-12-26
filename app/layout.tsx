@@ -1,4 +1,6 @@
 import "./globals.css";
+import "./boutique.css";
+import {isTestMode} from "@/lib/environment";
 
 export const metadata = {
   title: "Baskets4areason",
@@ -6,9 +8,10 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const test=isTestMode();
   return (
     <html lang="nl">
-      <body>{children}</body>
+      <body data-app-mode={test?"test":"live"}>{test&&<div className="test-environment-label" role="status">TESTOMGEVING · Geen echte betalingen · Billit geblokkeerd</div>}{children}</body>
     </html>
   );
 }
