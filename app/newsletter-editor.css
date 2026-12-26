@@ -1,0 +1,38 @@
+/* Only the newsletter composer. No public shop or POS style changes. */
+.nl-compose{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.nl-compose .nl-panel{min-width:0}
+.nl-message-label{font-weight:650;margin-bottom:-8px}
+.nl-editor{border:1px solid #d5d9de;border-radius:8px;min-width:0;background:#f4f5f7}
+.nl-editor-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 7px;background:#fff;border-bottom:1px solid #d5d9de;border-radius:8px 8px 0 0}
+.nl-tool-group{display:flex;align-items:center;gap:2px;flex-wrap:wrap;border-right:1px solid #e0e2e5;padding:0 6px 0 3px}
+.nl-tool-group:last-child{border:0}
+.nl-tool-group select{max-width:135px;font:inherit;font-size:13px;border:1px solid #dadddf;background:white;border-radius:4px;padding:7px 4px;color:#19232b}
+.nl-tool{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;min-width:34px;padding:5px;border:1px solid transparent;border-radius:4px;background:transparent;color:#25323a;cursor:pointer;font:600 12px Arial,sans-serif}
+.nl-tool svg{width:17px;height:17px;flex:none}
+.nl-tool:hover,.nl-tool.active{background:#e8eef5;border-color:#c8d6e5;color:#142e53}
+.nl-tool:disabled{opacity:.45;cursor:not-allowed}
+.nl-tool-text{padding:5px 8px}
+.nl-link-plus{font-size:8px}
+.nl-emoji-wrap{position:relative}
+.nl-emoji-picker{position:absolute;z-index:10;top:calc(100% + 6px);right:0;width:220px;display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:9px;background:#fff;border:1px solid #d5d9de;border-radius:8px;box-shadow:0 8px 24px #17202e22}
+.nl-emoji-picker button{font-size:19px;border:0;background:white;cursor:pointer;border-radius:4px;padding:5px}
+.nl-emoji-picker button:hover{background:#e8eef5}
+.nl-paper-wrap{padding:18px 12px;min-width:0}
+.nl-editor-paper{width:100%;min-height:350px;padding:24px 20px;outline:none;border:1px solid #dcdfe3;box-shadow:0 2px 6px #0000000c;background:white;color:#211e1a;font:16px/1.6 Arial,sans-serif;overflow-wrap:anywhere;white-space:pre-wrap;box-sizing:border-box}
+.nl-editor-paper:focus{border-color:#a2b3c9}
+.nl-editor-paper:empty:before{content:attr(data-placeholder);color:#72777d;pointer-events:none}
+.nl-editor-paper p,.nl-editor-paper div{margin:0 0 10px}
+.nl-editor-paper h2{font:700 24px/1.3 Arial,sans-serif;margin:16px 0 10px}
+.nl-editor-paper h3{font:700 20px/1.4 Arial,sans-serif;margin:12px 0 8px}
+.nl-editor-paper ul,.nl-editor-paper ol{padding-left:28px;margin:10px 0}
+.nl-editor-paper blockquote{border-left:3px solid #bd9b65;padding-left:12px;margin:12px 0}
+.nl-editor-paper img{display:block;width:100%;max-width:560px;height:auto;margin:12px auto;cursor:pointer}
+.nl-editor-paper a{color:#315e8b;text-decoration:underline}
+.nl-editor-status{border-top:1px solid #d5d9de;padding:9px 12px;color:#626970;font-size:12px;background:#fff;border-radius:0 0 8px 8px}
+.nl-editor .nl-error{margin:8px}
+.nl-preview-panel{margin-top:14px}
+.nl-preview-subject{display:grid;gap:4px;margin:12px 0 16px;padding:10px 12px;border:1px solid #e2e5e9;border-radius:6px;overflow-wrap:anywhere}
+.nl-preview-subject small{color:#687078}
+.nl-mail-frame{display:block;width:100%;height:620px;border:1px solid #ddd0bc;border-radius:6px;background:#f8f4ed}
+@media(max-width:1100px){.nl-compose{grid-template-columns:1fr}.nl-preview-panel{margin-top:0}.nl-mail-frame{height:570px}}
+@media(max-width:600px){.nl-paper-wrap{padding:8px}.nl-editor-paper{padding:16px 12px;min-height:300px}.nl-emoji-picker{right:auto;left:0}.nl-tool-group{padding:0 3px}.nl-tool{min-width:32px}}
