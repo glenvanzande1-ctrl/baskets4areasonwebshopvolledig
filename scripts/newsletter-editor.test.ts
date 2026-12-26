@@ -59,3 +59,29 @@ test("admin upload is protected, bounded and outputs JPEG",()=>{
  assert.match(route,/\.jpeg\(/);
  assert.match(route,/newsletter\//);
 });
+
+test("each picture size survives saving/reopening, preview and actual email",()=>{
+ const content=encodeDocument([
+  {type:"img",url:"https://example.com/small.jpg",alt:"Small",widthPercent:25},
+  {type:"img",url:"https://example.com/large.jpg",alt:"Large",widthPercent:75},
+  {type:"img",url:"https://example.com/old.jpg",alt:"Old"}
+ ]);
+ const c=campaignSchema.parse({...base,body:content});
+ const html=newsletterHtml(c,null);
+ assert.match(html,/small.jpg" alt="Small" width="140" style="display:block;width:25%;max-width:140px;height:auto/);
+ assert.match(html,/large.jpg" alt="Large" width="420" style="display:block;width:75%;max-width:420px;height:auto/);
+ assert.match(html,/old.jpg" alt="Old" width="560" style="display:block;width:100%;max-width:560px;height:auto/);
+ assert.doesNotMatch(html,/data-nl-width/);
+ assert.match(renderRichBody(c.body,true),/data-nl-width="25"/);
+ assert.match(renderRichBody(c.body,true),/data-nl-width="100"/);
+});
+test("image width accepts only bounded integers, never arbitrary CSS",()=>{
+ for(const bad of [0,9,101,50.5,"50","50%;position:fixed",null]){
+  const body=DOCUMENT_PREFIX+JSON.stringify([{type:"img",url:"https://example.com/a.jpg",alt:"",widthPercent:bad}]);
+  assert.equal(campaignSchema.safeParse({...base,body}).success,false);
+ }
+ for(const widthPercent of [10,37,100]){
+  const body=encodeDocument([{type:"img",url:"https://example.com/a.jpg",alt:"",widthPercent}]);
+  assert.equal(campaignSchema.safeParse({...base,body}).success,true);
+ }
+});

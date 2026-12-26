@@ -36,3 +36,14 @@
 .nl-mail-frame{display:block;width:100%;height:620px;border:1px solid #ddd0bc;border-radius:6px;background:#f8f4ed}
 @media(max-width:1100px){.nl-compose{grid-template-columns:1fr}.nl-preview-panel{margin-top:0}.nl-mail-frame{height:570px}}
 @media(max-width:600px){.nl-paper-wrap{padding:8px}.nl-editor-paper{padding:16px 12px;min-height:300px}.nl-emoji-picker{right:auto;left:0}.nl-tool-group{padding:0 3px}.nl-tool{min-width:32px}}
+.nl-image-settings{display:grid;gap:8px;padding:12px 14px;background:#edf3fa;border-bottom:1px solid #d5d9de;color:#25323a}
+.nl-image-settings-heading{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.nl-image-settings-heading output{font-weight:700;font-variant-numeric:tabular-nums;color:#315e8b}
+.nl-image-presets{display:flex;flex-wrap:wrap;gap:6px}
+.nl-image-preset{font:600 13px Arial,sans-serif;background:#fff;color:#25323a;border:1px solid #c8d6e5;border-radius:4px;padding:8px 13px;cursor:pointer}
+.nl-image-preset.active{background:#315e8b;color:#fff;border-color:#315e8b}
+.nl-image-preset:disabled{opacity:.5;cursor:not-allowed}
+.nl-form .nl-editor label.nl-image-slider{display:flex;align-items:center;gap:12px;font-size:12px}
+.nl-image-slider input{flex:1;min-width:0;width:100%;accent-color:#315e8b}
+.nl-image-settings small{font-size:11px;color:#626970}
+.nl-editor-paper img.nl-image-selected{outline:2px solid #315e8b;outline-offset:3px}
