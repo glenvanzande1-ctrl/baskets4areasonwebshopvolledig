@@ -31,7 +31,7 @@ function render(node:ReactNode):Promise<string>{
 }
 test("home uses the current inventory, existing links and newsletter form",async()=>{
  const html=await render(await Home());
- for(const value of ["Luxe ontbijtmand","Mini ontbijtmand","35,00","/product/ontbijt-luxe","/producten?categorie=ontbijt","/cadeaubon","/klantenkaart","/account/login","/winkelmand","Winkelmand, 3 artikelen","nieuwsbrief","/storefront-hero.png","/baskets4areason-logo.png"]) assert.ok(html.includes(value),value);
+ for(const value of ["Luxe ontbijtmand","Mini ontbijtmand","35,00","/product/ontbijt-luxe","/producten?categorie=ontbijt","/cadeaubon","/klantenkaart","/account/login","/winkelmand","Winkelmand, 3 artikelen","nieuwsbrief","/luxury-gifting-hero.webp","/baskets4areason-logo.png"]) assert.ok(html.includes(value),value);
  assert.ok(catalogArgs.where.active);assert.ok(catalogArgs.where.variants.some.active);
  assert.doesNotMatch(html,/★★★★★|Bestsellers|Favorieten/);
 });
@@ -52,8 +52,8 @@ test("empty catalog and homepage have useful states",async()=>{
  }finally{empty=false}
 });
 test("new stylesheet scopes customer page overrides and includes mobile layout",()=>{
- const css=readFileSync("app/boutique.css","utf8");
- assert.match(css,/body:has\(\.boutique-header\) \.store-main/);
+ const css=readFileSync("app/luxury.css","utf8");
+ assert.match(css,/body:has\(\.lux-header\) \.store-main/);
  assert.match(css,/@media\(max-width:760px\)/);
  assert.match(css,/repeat\(2,minmax\(0,1fr\)\)/);
  assert.doesNotMatch(css,/\.admin-|\.pos-|\.receipt-page/);
