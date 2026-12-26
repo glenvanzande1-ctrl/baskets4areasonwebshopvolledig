@@ -50,7 +50,7 @@ export async function normalizeForUpload(file: File): Promise<File> {
     throw new Error("Afbeelding optimaliseren is niet beschikbaar in deze browser.");
   }
 
-  ctx.fillStyle = "#f6f3ee";
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvasSize, canvasSize);
 
   const scale = Math.min(canvasSize / image.width, canvasSize / image.height);
@@ -81,7 +81,7 @@ export async function normalizeForUpload(file: File): Promise<File> {
     smaller.height = 1100;
     const sctx = smaller.getContext("2d");
     if (!sctx) throw new Error("Afbeelding optimaliseren is mislukt.");
-    sctx.fillStyle = "#f6f3ee";
+    sctx.fillStyle = "#ffffff";
     sctx.fillRect(0, 0, 1100, 1100);
     sctx.drawImage(canvas, 0, 0, 1100, 1100);
     blob = await canvasToWebp(smaller, 0.72);

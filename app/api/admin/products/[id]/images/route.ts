@@ -21,10 +21,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const raw = Buffer.from(await file.arrayBuffer());
     // Tweede server-side normalisatie: altijd exact 1400 × 1400 WebP.
-    // 'contain' bewaart de volledige foto en vult lege ruimte neutraal op.
+    // 'contain' bewaart de volledige foto en vult lege ruimte zuiver wit op.
     const optimized = await sharp(raw, { failOn: "none" })
       .rotate()
-      .resize(1400, 1400, { fit: "contain", background: { r: 246, g: 243, b: 238, alpha: 1 }, withoutEnlargement: false })
+      .flatten({ background: "#ffffff" })
+      .resize(1400, 1400, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 1 }, withoutEnlargement: false })
       .webp({ quality: 88, effort: 4 })
       .toBuffer();
 
