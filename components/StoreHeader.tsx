@@ -1,36 +1,73 @@
-import {readCart} from "@/lib/cart";
-import {getCustomerSession} from "@/lib/customer-auth";
-import {prisma} from "@/lib/db";
-import {Gift,MapPin,Menu,Search,ShoppingBag,UserRound} from "lucide-react";
-import StoreBrand from "@/components/StoreBrand";
+import { readCart } from "@/lib/cart";
+import { getCustomerSession } from "@/lib/customer-auth";
+import { prisma } from "@/lib/db";
 
-function ShopSearch(){
- return <form className="lux-search" action="/producten" method="get" role="search"><input name="q" type="search" placeholder="Zoek in onze collectie" aria-label="Zoek een product"/><button type="submit" aria-label="Zoeken"><Search size={20}/></button></form>;
+function Icon({ name }: { name: "search" | "user" | "heart" | "cart" | "menu" }) {
+  const common = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (name === "search") return <svg {...common}><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>;
+  if (name === "user") return <svg {...common}><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>;
+  if (name === "heart") return <svg {...common}><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/></svg>;
+  if (name === "cart") return <svg {...common}><path d="M3 4h2l2.2 10.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L20.5 8H6.2"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>;
+  return <svg {...common}><path d="M4 7h16M4 12h16M4 17h16"/></svg>;
 }
 
-export default async function StoreHeader(){
- const [cart,customer,categories]=await Promise.all([
-  readCart(),getCustomerSession(),
-  prisma.category.findMany({where:{active:true},orderBy:[{sortOrder:"asc"},{name:"asc"}]})
- ]);
- const count=cart?.items.reduce((n,item)=>n+item.quantity,0)??0;
- const account=customer?"/account":"/account/login";
- const links=<><a href="/producten">Alle producten</a>{categories.map(c=><a href={"/producten?categorie="+encodeURIComponent(c.slug)} key={c.id}>{c.name}</a>)}<a href="/cadeaubon">Cadeaubonnen</a></>;
- return <>
-  <div className="lux-announcement"><span><Gift size={15}/> Ontbijt- en geschenkmanden</span><span className="lux-announcement-location"><MapPin size={15}/> Afhalen in Zele</span></div>
-  <header className="lux-header">
-   <div className="lux-header-inner">
-    <details className="lux-menu"><summary aria-label="Menu openen"><Menu size={25}/></summary><nav aria-label="Mobiel menu">{links}<a href="/klantenkaart">Klantenkaart</a><a href={account}>{customer?"Mijn account":"Inloggen"}</a></nav></details>
-    <div className="lux-desktop-search"><ShopSearch/></div>
-    <a className="lux-brand" href="/" aria-label="Baskets4areason home"><StoreBrand/></a>
-    <div className="lux-actions">
-     <a className="lux-loyalty-link" href="/klantenkaart" aria-label="Klantenkaart"><Gift size={22}/><span>Klantenkaart</span></a>
-     <a href={account} aria-label="Mijn account"><UserRound size={23}/><span>{customer?"Mijn account":"Inloggen"}</span></a>
-     <a className="lux-cart" href="/winkelmand" aria-label={`Winkelmand, ${count} artikelen`}><ShoppingBag size={24}/><b>{count}</b><span>Winkelmand</span></a>
-    </div>
-   </div>
-   <div className="lux-mobile-search"><ShopSearch/></div>
-   <nav className="lux-nav" aria-label="Productcategorieën">{links}</nav>
-  </header>
- </>;
+export default async function StoreHeader() {
+  const [cart, customer, categories] = await Promise.all([
+    readCart(),
+    getCustomerSession(),
+    prisma.category.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], take: 7 }),
+  ]);
+  const count = cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0;
+
+  return (
+    <>
+      <div className="shop-benefit-bar">
+        <span>🚚 <b>Afhalen in Zele</b></span>
+        <span>🎁 <b>Met zorg samengesteld</b></span>
+        <span>♡ <b>Persoonlijke cadeaus</b></span>
+        <span>★ <b>Ontbijt & geschenkmanden met smaak</b></span>
+      </div>
+      <header className="shop-header">
+        <div className="shop-header-main">
+          <details className="shop-mobile-menu">
+            <summary aria-label="Menu openen"><Icon name="menu" /></summary>
+            <nav>
+              <a href="/producten">Alle cadeaus</a>
+              <a href="/cadeaubon">Cadeaubonnen</a>
+              {categories.map((c) => <a href={`/producten?categorie=${c.slug}`} key={c.id}>{c.name}</a>)}
+              <a href={customer ? "/account" : "/account/login"}>{customer ? "Mijn account" : "Inloggen"}</a>
+            </nav>
+          </details>
+
+          <a className="shop-brand" href="/" aria-label="Baskets4areason home">
+            <img src="/baskets4areason-logo.png" alt="Baskets4areason" />
+          </a>
+
+          <form className="shop-search" action="/producten" method="get">
+            <input name="q" type="search" placeholder="Zoek naar cadeaus, geschenkmanden, chocolade..." aria-label="Zoeken" />
+            <button type="submit" aria-label="Zoeken"><Icon name="search" /></button>
+          </form>
+
+          <div className="shop-header-actions">
+            <a href={customer ? "/account" : "/account/login"} aria-label="Mijn account"><Icon name="user" /><small>{customer ? "Mijn account" : "Inloggen"}</small></a>
+            <a className="shop-desktop-favorite" href="/producten" aria-label="Favorieten"><Icon name="heart" /><small>Favorieten</small></a>
+            <a className="shop-cart-action" href="/winkelmand" aria-label={`Winkelmand, ${count} items`}><Icon name="cart" /><small>Winkelmand</small><span>{count}</span></a>
+          </div>
+        </div>
+
+        <div className="shop-search-mobile">
+          <form className="shop-search" action="/producten" method="get">
+            <input name="q" type="search" placeholder="Zoek naar cadeaus, chocolade, bloemen..." aria-label="Zoeken" />
+            <button type="submit" aria-label="Zoeken"><Icon name="search" /></button>
+          </form>
+        </div>
+
+        <nav className="shop-category-nav" aria-label="Categorieën">
+          <a href="/producten">Alle cadeaus</a>
+              <a href="/cadeaubon">Cadeaubonnen</a>
+          {categories.map((c) => <a href={`/producten?categorie=${c.slug}`} key={c.id}>{c.name}</a>)}
+        </nav>
+      </header>
+    </>
+  );
 }

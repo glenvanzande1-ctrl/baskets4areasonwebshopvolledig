@@ -1,5 +1,4 @@
 import "./globals.css";
-import "./luxury.css";
 import {isTestMode} from "@/lib/environment";
 
 export const metadata = {
