@@ -46,7 +46,7 @@ export default async function StoreHome() {
           <div className="shop-hero">
             <div className="shop-hero-copy">
               <span className="shop-kicker">Bijzondere momenten, met smaak</span>
-              <h1>Cadeaus die<br />mensen raken <em>♡</em></h1>
+              <h1>Cadeaus die<br />mensen raken</h1>
               <p>Ontbijtmanden, tapas, chocolade, bloemen, decoratie en meer. Voor elke gelegenheid een bijzonder cadeau dat met zorg is samengesteld.</p>
               <a className="shop-primary-cta" href="/producten">Ontdek onze cadeaus <span>→</span></a>
               <div className="shop-hero-trust">
@@ -57,7 +57,6 @@ export default async function StoreHome() {
             </div>
             <div className="shop-hero-visual">
               <img src="/storefront-hero.png" alt="Sfeervolle cadeaus en geschenken van Baskets4areason" />
-              <div className="shop-hero-circle">Meer dan<br />een cadeau<br /><strong>Een gevoel</strong><br />♡</div>
             </div>
           </div>
         </section>

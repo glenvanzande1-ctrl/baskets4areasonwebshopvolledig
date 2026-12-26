@@ -26,17 +26,15 @@ export default function StoreProductCard({
           <div className="shop-product-placeholder">Baskets4areason</div>
         )}
         {badge && <span className="shop-product-badge">{badge}</span>}
-        <span className="shop-favorite" aria-hidden="true">♡</span>
       </div>
       <div className="shop-product-body">
         {category && <span className="shop-product-category">{category}</span>}
         <h3>{name}</h3>
         <div className="shop-product-bottom">
           <div>
-            <div className="shop-stars" aria-hidden="true">★★★★★</div>
             <strong>{price ? `€ ${price}` : "Prijs op aanvraag"}</strong>
           </div>
-          <span className="shop-cart-icon" aria-hidden="true">🛍</span>
+          <span className="shop-cart-icon" aria-hidden="true">→</span>
         </div>
       </div>
     </a>
