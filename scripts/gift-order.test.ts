@@ -91,3 +91,14 @@ test("new webshop checkout refuses a hidden category before creating an order or
   assert.equal(order,null);assert.equal(use,null);assert.equal(voucher.balanceCents,5000);
  }finally{category=null;}
 });
+
+test("business order persists billing snapshot before payment, separate from delivery",async()=>{
+ reset(0);
+ const b={companyName:"Test BV",vatNumber:"BE 0123.456.749",street:"Teststraat",houseNumber:"7",box:"",postalCode:"9240",city:"Zele",country:"BE",email:"factuur@example.invalid"};
+ const result=await createPendingOrder("customer","cart",{fulfillmentMethod:"PICKUP",businessDetails:b});
+ assert.equal((result.businessDetails as any).vatNumber,"BE0123456749");
+ b.companyName="Changed";
+ await applyMollieStatus({id:"mp",status:"paid",metadata:{orderId:"order"},amount:{currency:"EUR",value:"30.00"}});
+ assert.equal(order.businessDetails.companyName,"Test BV");
+ assert.equal(order.status,"PAID");
+});

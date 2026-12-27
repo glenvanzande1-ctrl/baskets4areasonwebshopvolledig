@@ -116,7 +116,7 @@ async function settleSuccess(id:string,transaction:SumUpTransaction){
     const ids=q.lines.flatMap(l=>l.variantId?[l.variantId]:[]);
     const stillThere=new Set((await tx.productVariant.findMany({where:{id:{in:ids}},select:{id:true}})).map(v=>v.id));
     const sale=await tx.posSale.create({data:{
-      saleNumber:"POS-SU-"+a.id.toUpperCase(),requestKey:a.id,userId:a.userId,locationId:q.locationId,paymentMethod:"CARD",giftPaidCents:q.giftPaidCents,
+      ...(q.businessDetails?{businessDetails:q.businessDetails}:{}),saleNumber:"POS-SU-"+a.id.toUpperCase(),requestKey:a.id,userId:a.userId,locationId:q.locationId,paymentMethod:"CARD",giftPaidCents:q.giftPaidCents,
       ...(q.loyalty?{loyaltyCardId:q.loyalty.cardId,loyaltyEarnPoints:q.loyalty.earn,loyaltySpendPoints:q.loyalty.spend,loyaltyDiscountCents:q.loyalty.discount}:{}),
       total:amount(q.totalCents),netTotal:amount(q.totalCents-q.taxTotalCents),taxTotal:amount(q.taxTotalCents),note:"SumUp "+transaction.transaction_code,
       items:{create:q.lines.map(l=>({variantId:l.variantId&&stillThere.has(l.variantId)?l.variantId:null,productName:l.productName,variantLabel:l.variantLabel,sku:l.sku,barcode:l.barcode,quantity:l.quantity,unitPrice:amount(l.unitPriceCents),taxPercentage:new Prisma.Decimal(l.taxPercentage.toFixed(2)),netAmount:amount(l.netCents),taxAmount:amount(l.taxCents),lineTotal:amount(l.lineTotalCents)}))}

@@ -1,3 +1,4 @@
+import {businessCustomerSchema} from "@/lib/business-customer";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCustomerSession } from "@/lib/customer-auth";
@@ -8,13 +9,14 @@ import { prisma } from "@/lib/db";
 import {scheduleWalletSync} from "@/lib/google-wallet";
 import { isGiftCode } from "@/lib/gift-cards";
 const schema=z.object({
+ businessDetails:businessCustomerSchema.nullable().optional(),
  fulfillmentMethod:z.enum(["PICKUP","DELIVERY"]).default("PICKUP"),
  discountCode:z.string().max(100).optional(),giftCode:z.string().max(100).optional(),expectedGiftCents:z.number().int().nonnegative().optional(),checkoutKey:z.string().uuid().optional(),redeemLoyalty:z.boolean().optional(),expectedLoyaltyCents:z.number().int().positive().optional(),
  shipping:z.object({street:z.string(),houseNumber:z.string(),box:z.string().optional(),postalCode:z.string(),city:z.string(),country:z.string().optional()}).optional()
 });
 export async function POST(req:Request){
  const session=await getCustomerSession();if(!session)return NextResponse.json({error:"Log eerst in."},{status:401});
- const parsed=schema.safeParse(await req.json().catch(()=>({})));if(!parsed.success)return NextResponse.json({error:"Controleer de levergegevens."},{status:400});
+ const parsed=schema.safeParse(await req.json().catch(()=>({})));if(!parsed.success)return NextResponse.json({error:"Controleer de lever- en facturatiegegevens (inclusief BTW-nummer)."},{status:400});
  const options=parsed.data;
  // A voucher is payment, never a discount.
  if(isGiftCode(options.discountCode)){if(options.giftCode&&options.giftCode!==options.discountCode)return NextResponse.json({error:"Gebruik één cadeaubon."},{status:400});options.giftCode=options.discountCode;options.discountCode=undefined;}

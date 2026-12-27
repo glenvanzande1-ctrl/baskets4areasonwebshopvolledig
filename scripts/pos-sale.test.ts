@@ -105,3 +105,16 @@ test("POS reward reduces actual price and VAT, then awards points atomically",as
  assert.equal(saved.loyaltyDiscountCents,500);assert.equal(saved.loyaltySpendPoints,100);assert.equal(saved.loyaltyEarnPoints,20);
  assert.equal(String(saved.total),"20");assert.equal(String(saved.taxTotal),"3.47");assert.equal(card.points,70);assert.equal(pointLog.size,2);
 });
+
+test("business POS sale stores immutable billing snapshot; private sale has no corporate data",async()=>{
+ const b={companyName:"Test BV",vatNumber:"BE 0123.456.749",street:"Teststraat",houseNumber:"7",box:"",postalCode:"9240",city:"Zele",country:"BE",email:"factuur@example.invalid"};
+ await createPosSale({userId:"cashier",items:[manual],paymentMethod:"CARD",businessDetails:b});
+ assert.equal(saved.businessDetails.vatNumber,"BE0123456749");
+ assert.equal(saved.businessDetails.companyName,"Test BV");
+ b.companyName="Changed";
+ assert.equal(saved.businessDetails.companyName,"Test BV");
+ await createPosSale({userId:"cashier",items:[manual],paymentMethod:"CARD"});
+ assert.equal(saved.businessDetails,undefined);
+ await assert.rejects(createPosSale({userId:"cashier",items:[manual],paymentMethod:"CARD",businessDetails:{...b,vatNumber:"BE123"}}));
+ assert.equal(saved,undefined);
+});

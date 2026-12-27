@@ -11,7 +11,7 @@ Module._load=function(name:string,...args:any[]){
  if(name==="@/lib/account-loyalty")return {accountLoyalty:async(id:string)=>{seen.push(id);return card;}};
  if(name==="@/lib/loyalty")return {loyaltyRules:async()=>rules};
  if(name==="@/components/StoreHeader")return {default:()=>null,__esModule:true};
- if(name==="next/navigation")return {redirect:(url:string)=>{throw new Error("redirect:"+url)}};
+ if(name==="next/navigation")return {useRouter:()=>({refresh:()=>{}}),redirect:(url:string)=>{throw new Error("redirect:"+url)}};
  return load.call(this,name,...args);
 };
 const Account=require("../app/account/page").default as typeof import("../app/account/page").default;

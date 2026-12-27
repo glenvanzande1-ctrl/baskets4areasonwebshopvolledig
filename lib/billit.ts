@@ -1,10 +1,13 @@
 import "server-only";
+import {businessDetails,billitBusinessCustomer} from "./business-customer";
+import { isTestMode } from "./environment";
 import { prisma } from "@/lib/db";
 
 const ENV = process.env.BILLIT_ENV === "production" ? "production" : "sandbox";
 const API_BASE = ENV === "production" ? "https://api.billit.be" : "https://api.sandbox.billit.be";
 
 function config() {
+  if(isTestMode())throw new Error("Billit is geblokkeerd in de testomgeving.");
   const apiKey = process.env.BILLIT_API_KEY?.trim();
   const partyId = process.env.BILLIT_PARTY_ID?.trim();
   if (!apiKey || !partyId) {
@@ -114,6 +117,7 @@ async function createInvoice(
 }
 
 export async function syncOrderToBillit(orderId: string) {
+  if(isTestMode())return null;
   const existing = await prisma.billitInvoiceSync.findUnique({
     where: { sourceType_sourceId: { sourceType: "ORDER", sourceId: orderId } },
   });
@@ -186,6 +190,12 @@ export async function syncOrderToBillit(orderId: string) {
     ];
   }
 
+  const billing=businessDetails(order.businessDetails);
+  const invoiceCustomer=billing?billitBusinessCustomer(billing):customer;
+  if(billing&&order.fulfillmentMethod==="DELIVERY"&&order.shippingStreet&&order.shippingPostalCode&&order.shippingCity){
+    const addresses=invoiceCustomer.Addresses as Array<Record<string,unknown>>;
+    addresses.push({AddressType:"DeliveryAddress",Name:billing.companyName,Street:order.shippingStreet,StreetNumber:order.shippingHouseNumber||"",Box:order.shippingBox||undefined,Zipcode:order.shippingPostalCode,City:order.shippingCity,CountryCode:order.shippingCountry||"BE"});
+  }
   const lines: Array<Record<string, unknown>> = order.items.map((item) => ({
     Quantity: item.quantity,
     UnitPriceExcl: unitNet(item.netAmount, item.quantity),
@@ -224,7 +234,7 @@ export async function syncOrderToBillit(orderId: string) {
     ExternalProvider: "Baskets4areason Platform",
     ExternalProviderID: order.id,
     Comments: `Automatisch aangemaakt na webshopverkoop ${order.orderNumber}.${order.giftPaidCents?` Cadeaubon: EUR ${(order.giftPaidCents/100).toFixed(2)}; overige betaling: EUR ${(Number(order.total)-order.giftPaidCents/100).toFixed(2)}.`:""}`,
-    Customer: customer,
+    Customer: invoiceCustomer,
     OrderLines: lines,
   };
 
@@ -235,6 +245,7 @@ export async function syncOrderToBillit(orderId: string) {
 }
 
 export async function syncPosSaleToBillit(saleId: string) {
+  if(isTestMode())return null;
   const existing = await prisma.billitInvoiceSync.findUnique({
     where: { sourceType_sourceId: { sourceType: "POS_SALE", sourceId: saleId } },
   });
@@ -248,6 +259,7 @@ export async function syncPosSaleToBillit(saleId: string) {
     throw new Error("Kassaverkoop niet gevonden of geannuleerd.");
   }
 
+  const billing=businessDetails(sale.businessDetails);
   const customerName = process.env.BILLIT_POS_CUSTOMER_NAME?.trim() || "Particuliere klant";
   const payload = {
     OrderType: "Invoice",
@@ -264,7 +276,7 @@ export async function syncPosSaleToBillit(saleId: string) {
     ExternalProvider: "Baskets4areason Platform",
     ExternalProviderID: sale.id,
     Comments: `Automatisch aangemaakt na kassaverkoop ${sale.saleNumber}. Betaalwijze: ${sale.paymentMethod === "GIFT_CARD"?"cadeaubon":sale.paymentMethod === "CASH" ? "cash" : "kaart"}.${sale.giftPaidCents?` Cadeaubon: EUR ${(sale.giftPaidCents/100).toFixed(2)}; overige betaling: EUR ${(Number(sale.total)-sale.giftPaidCents/100).toFixed(2)}.`:""}`,
-    Customer: {
+    Customer: billing?billitBusinessCustomer(billing):{
       Name: customerName,
       PartyType: "Customer",
       Nr: "POS-PARTICULIER",
@@ -287,6 +299,7 @@ export async function syncPosSaleToBillit(saleId: string) {
 }
 
 export async function retryBillitSync(syncId: string) {
+  if(isTestMode())throw new Error("Billit is geblokkeerd in de testomgeving.");
   const sync = await prisma.billitInvoiceSync.findUnique({ where: { id: syncId } });
   if (!sync) throw new Error("Billit synchronisatie niet gevonden.");
   return sync.sourceType === "ORDER"
@@ -300,6 +313,7 @@ export async function testBillitConnection() {
 }
 
 export async function billitStatus() {
+  if(isTestMode())return {configured:false,connected:false,environment:"test — geblokkeerd",partyId:null,authMode:"API key" as const,lastError:null};
   const apiKey = process.env.BILLIT_API_KEY?.trim();
   const partyId = process.env.BILLIT_PARTY_ID?.trim();
   return {

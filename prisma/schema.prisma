@@ -280,6 +280,7 @@ model ProductImage {
 }
 
 model Customer {
+  businessDetails Json?
   id           String    @id @default(cuid())
   email        String    @unique
   passwordHash String
@@ -346,6 +347,7 @@ model CartItem {
 
 
 model Order {
+  businessDetails Json?
   id                String            @id @default(cuid())
   orderNumber       String            @unique
   customerId        String
@@ -432,6 +434,7 @@ model Payment {
 
 
 model PosSale {
+  businessDetails Json?
   id            String           @id @default(cuid())
   saleNumber    String           @unique
   requestKey    String?          @unique

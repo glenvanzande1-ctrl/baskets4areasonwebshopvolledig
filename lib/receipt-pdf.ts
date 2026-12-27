@@ -1,9 +1,11 @@
+import {businessDetails} from "./business-customer";
 import {isTestMode} from "./environment";
 /** A small, dependency-free PDF renderer for the persisted POS receipt.
  * Standard PDF Courier fonts (WinAnsi) keep layout deterministic on serverless hosts.
  */
 type Amount = number | string | {toString():string};
 export type ReceiptSale = {
+  businessDetails?:unknown;
   saleNumber:string; createdAt:Date; status:string; paymentMethod:string;
   total:Amount; loyaltyDiscountCents:number; giftPaidCents:number;
   cashReceived:Amount|null; changeDue:Amount|null; loyaltyCardId:string|null;
@@ -46,7 +48,9 @@ function pair(label:string,value:string,bold=false):Row[]{
 function center(s:string){return s.padStart(Math.floor((WIDTH+s.length)/2));}
 function rowsFor(sale:ReceiptSale){
   const groups:Row[][]=[];
+  const billing=businessDetails(sale.businessDetails);
   groups.push([
+    ...(billing?[...wrap(billing.companyName).map(text=>({text,bold:true})),...wrap("BTW: "+billing.vatNumber).map(text=>({text}))]:[]),
     ...wrap("Datum: "+date(sale.createdAt)).map(text=>({text})),
     ...wrap("Kassier: "+(sale.user.firstName||"Winkel")).map(text=>({text})),
     ...(sale.status!=="COMPLETED"?wrap("Oorspronkelijke verkoop ("+(sale.status==="REFUNDED"?"terugbetaald":"gedeeltelijk terugbetaald")+")").map(text=>({text})):[]),

@@ -1,7 +1,9 @@
+import {businessCustomerSchema} from "@/lib/business-customer";
 import { z } from "zod";
 import { MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
 export const posSaleSchema = z.object({
+  businessDetails:businessCustomerSchema.nullable().optional(),
   requestKey:z.string().uuid().optional(),
   items: z.array(z.union([
     z.object({ variantId: z.string().min(1), quantity: z.number().int().positive().max(MAX_QUANTITY) }).strict(),

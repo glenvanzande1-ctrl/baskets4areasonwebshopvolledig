@@ -1,3 +1,5 @@
+import CustomerProfileForm from "@/components/CustomerProfileForm";
+import {businessDetails} from "@/lib/business-customer";
 import {redirect} from "next/navigation";
 import StoreHeader from "@/components/StoreHeader";
 import LoyaltyScanCodes from "@/components/LoyaltyScanCodes";
@@ -12,8 +14,8 @@ export const metadata={title:"Mijn account – Baskets4areason",robots:{index:fa
 export default async function Account(){
  const session=await getCustomerSession();
  if(!session)redirect("/account/login");
- const c=await prisma.customer.findUnique({where:{id:session.customerId},select:{id:true,firstName:true,lastName:true,email:true,phone:true}});
- if(!c)redirect("/account/login");
+ const c=await prisma.customer.findUnique({where:{id:session.customerId},select:{id:true,firstName:true,lastName:true,email:true,phone:true,businessDetails:true,active:true}});
+ if(!c||c.active===false)redirect("/account/login");
  const [card,rules]=await Promise.all([accountLoyalty(c.id),loyaltyRules()]);
  const active=card.status==="active"&&rules.enabled;
  return <><StoreHeader/><main className="store-main narrow">
@@ -39,8 +41,8 @@ export default async function Account(){
      <a className="btn" href="/klantenkaart">Klantenkaart aanvragen of koppelen</a>
     </>}
    </section>}
+  <CustomerProfileForm profile={{firstName:c.firstName,lastName:c.lastName,email:c.email,phone:c.phone,businessDetails:businessDetails(c.businessDetails)}}/>
   <div className="account-grid">
-   <div className="tile"><strong>Mijn gegevens</strong><p>{c.firstName} {c.lastName}<br/>{c.email}{c.phone&&<><br/>{c.phone}</>}</p></div>
    <a className="tile" href="/account/bestellingen"><strong>Bestellingen</strong><p>Bekijk je bestellingen en betaalstatus →</p></a>
   </div>
   <form action="/api/customer/logout" method="post"><button className="btn secondary">Uitloggen</button></form>

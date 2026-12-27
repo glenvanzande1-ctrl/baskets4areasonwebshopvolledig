@@ -1,3 +1,4 @@
+import {businessDetails,type BusinessCustomer} from "@/lib/business-customer";
 import { Prisma, PosPaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
@@ -29,6 +30,7 @@ function makeReturnNumber() {
 }
 
 export type PosSaleInput = {
+  businessDetails?:BusinessCustomer|null;
   userId: string;
   requestKey?: string;
   items: SaleItem[];
@@ -43,6 +45,7 @@ export type PosSaleInput = {
 };
 
 export async function quotePosSale(tx: Prisma.TransactionClient, input: PosSaleInput) {
+  const billing=businessDetails(input.businessDetails);
   if (!input.items.length) throw new Error("De kassamand is leeg.");
 
   const grouped = new Map<string, number>();
@@ -136,7 +139,7 @@ export async function quotePosSale(tx: Prisma.TransactionClient, input: PosSaleI
     const gift=await claimGift(tx,input.giftCode,totalCents,input.expectedGiftCents);
     const giftPaidCents=gift?.amount??0;
     const remainingCents=totalCents-giftPaidCents;
-    return { locationId:location.id, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents };
+    return { businessDetails:billing,locationId:location.id, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents };
 }
 
 export async function createPosSale(input: PosSaleInput) {
@@ -145,7 +148,7 @@ export async function createPosSale(input: PosSaleInput) {
     if(previous){if(previous.userId!==input.userId)throw new Error("Ongeldige verkoopaanvraag.");return previous}
   }
   const sale = await prisma.$transaction(async (tx) => {
-    const { locationId, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents }=await quotePosSale(tx,input);
+    const { locationId, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents,businessDetails:billing }=await quotePosSale(tx,input);
     const paymentMethod=giftPaidCents>0&&remainingCents===0?"GIFT_CARD":input.paymentMethod;
     if(paymentMethod==="GIFT_CARD"&&(remainingCents!==0||giftPaidCents===0))throw new Error("Kies een geldige betaalmethode.");
     const cashReceivedCents = paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
@@ -154,7 +157,7 @@ export async function createPosSale(input: PosSaleInput) {
 
     const sale = await tx.posSale.create({
       data: {
-        saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId, paymentMethod, giftPaidCents,
+        ...(billing?{businessDetails:billing}:{}), saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId, paymentMethod, giftPaidCents,
         ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
         cashReceived: cashReceivedCents == null ? null : money(cashReceivedCents),
         changeDue: changeDueCents == null ? null : money(changeDueCents), note: input.note?.trim() || null,

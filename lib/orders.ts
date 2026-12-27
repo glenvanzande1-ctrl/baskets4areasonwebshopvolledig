@@ -1,3 +1,4 @@
+import {businessDetails,type BusinessCustomer} from "@/lib/business-customer";
 import { Prisma, FulfillmentMethod } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
@@ -22,6 +23,7 @@ function makeOrderNumber() {
 }
 
 export type CheckoutOptions = {
+  businessDetails?:BusinessCustomer|null;
   fulfillmentMethod: FulfillmentMethod;
   discountCode?: string;
   giftCode?: string;
@@ -41,6 +43,8 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
   const settings = await getStoreSettings();
   return prisma.$transaction(async (tx) => {
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
+    if(customer.active===false)throw new Error("Account niet beschikbaar.");
+    const billing=businessDetails(options.businessDetails===undefined?customer.businessDetails:options.businessDetails);
     const cart = await tx.cart.findUniqueOrThrow({
       where: { id: cartId },
       include: { items: { include: { variant: { include: { product: { include: { category: { select: { active: true } } } }, taxRate: true } } } } },
@@ -114,7 +118,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
         orderNumber: makeOrderNumber(), customerId, cartId, checkoutKey:options.checkoutKey, giftPaidCents:gift?.amount??0, status: "PENDING_PAYMENT", fulfillmentMethod: options.fulfillmentMethod,
         currency: "EUR", ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), subtotal: money(subtotalCents), discountTotal: money(discountCents), shippingTotal: money(shippingCents),
         netTotal: money(totalCents - taxCents), taxTotal: money(taxCents), total: money(totalCents), discountCode: discount?.code ?? null,
-        customerEmail: customer.email, customerFirstName: customer.firstName, customerLastName: customer.lastName,
+        ...(billing?{businessDetails:billing}:{}), customerEmail: customer.email, customerFirstName: customer.firstName, customerLastName: customer.lastName,
         shippingStreet: options.fulfillmentMethod==="DELIVERY"?options.shipping?.street:null,
         shippingHouseNumber: options.fulfillmentMethod==="DELIVERY"?options.shipping?.houseNumber:null,
         shippingBox: options.fulfillmentMethod==="DELIVERY"?(options.shipping?.box||null):null,

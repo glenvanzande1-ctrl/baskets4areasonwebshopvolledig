@@ -1,4 +1,6 @@
 "use client";
+import BusinessCustomerFields from "./BusinessCustomerFields";
+import {emptyBusiness,businessCustomerSchema} from "@/lib/business-customer";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Camera } from "lucide-react";
@@ -32,6 +34,8 @@ function euro(value: number) {
 type SumupAttempt = {id:string;status:string;amountCents:number;own:boolean;saleNumber:string|null};
 const SUMUP_PENDING_KEY="b4a-sumup-pending";
 export default function PosRegister({ taxRates, sumup = false, testMode=false }: { taxRates: QuickTax[]; sumup?:boolean;testMode?:boolean }) {
+  const [business,setBusiness]=useState(false),[billing,setBilling]=useState(emptyBusiness());
+  function clearBusiness(){setBusiness(false);setBilling(emptyBusiness());}
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -429,6 +433,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
 
   async function completeSale() {
     if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || loyaltyLookupLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if(business&&!pendingRequest.current&&!businessCustomerSchema.safeParse(billing).success){setError("Controleer de bedrijfsgegevens en het BTW-nummer.");return;}
     if(testMode&&!pendingRequest.current&&!giftOnly&&paymentMethod==="CARD"&&testCardResult==="failed"){setError("TEST: kaartbetaling geweigerd. Geen verkoop of voorraadmutatie uitgevoerd.");return;}
     saleLock.current = true;
     if (autoScanTimer.current) clearTimeout(autoScanTimer.current);
@@ -438,7 +443,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
       const cashValue = cashCents / 100;
       saleRequestKey.current??=crypto.randomUUID();
       pendingRequest.current??={
-          requestKey:saleRequestKey.current,expectedDueCents:dueCents,
+          businessDetails:business?billing:null,requestKey:saleRequestKey.current,expectedDueCents:dueCents,
           items: cart.map((line) => line.manual
             ? { manual: true, ...line.manual, quantity: line.quantity }
             : { variantId: line.id, quantity: line.quantity }),
@@ -469,7 +474,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
       const data = await response.json();
       if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;}throw new Error(data.error || "Verkoop opslaan mislukt.");}
       setCart([]);
-      setCashReceived("");clearGift();clearLoyalty();
+      setCashReceived("");clearGift();clearLoyalty();clearBusiness();
       window.location.href = `/pos/receipt/${encodeURIComponent(data.saleNumber)}?ticket=1`;
     } catch (e) {
       setError(pendingRequest.current?"Verkoopstatus onzeker. Klik opnieuw op dezelfde verkoop afronden, ook als je winkelmand gewijzigd is.":e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
@@ -529,7 +534,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
           ))}
           <button className="pos-reset-sale" type="button" disabled={!cart.length || busy || loyaltyChecking || cameraOpen} onClick={() => {
             if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
-            if(pendingRequest.current||loyaltyLookupLock.current){setError("Controleer eerst de vorige handeling.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); setManualAmount(""); setManualName(""); focusScanner();
+            if(pendingRequest.current||loyaltyLookupLock.current){setError("Controleer eerst de vorige handeling.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); clearBusiness(); setManualAmount(""); setManualName(""); focusScanner();
           }}>Winkelmand wissen</button>
         </div>
       </section>
@@ -565,6 +570,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
         <div className="pos-checkout-card">
           <div className="pos-section-head"><h2>Afrekenen</h2><span>{giftOnly?"Cadeaubon":paymentMethod === "CARD" ? "Kaartbetaling" : "Cashbetaling"}</span></div>
           {testMode&&<p className="test-payment-note">Testverkoop: kaart en cash worden gesimuleerd. Geen terminal of Billit.</p>}
+          <div className="loyalty-pos"><label className="radio-row"><input type="checkbox" checked={business} disabled={busy||!!pendingRequest.current} onChange={e=>{setBusiness(e.target.checked);if(!e.target.checked)setBilling(emptyBusiness());}}/> Zakelijke klant / factuur</label>{business&&<BusinessCustomerFields value={billing} onChange={setBilling} disabled={busy||!!pendingRequest.current}/>}</div>
           <div className="loyalty-pos">
             <label htmlFor="pos-loyalty-code">Klantenkaart</label>
             <div className="gift-code-row">
