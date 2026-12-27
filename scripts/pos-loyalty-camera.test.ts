@@ -36,7 +36,7 @@ test("scanned customer lookup is read-only and requires staff",async()=>{
  assert.equal((await POST(req("100001"))).status,404);assert.equal(seen.length,0);
  const response=await POST(req(scannedLoyaltyCode(example)!));
  assert.equal(response.status,200);assert.deepEqual(seen,[example]);
- assert.deepEqual(await response.json(),{code:example,name:"Testklant",points:125,rewardPoints:rules.rewardPoints,rewardCents:rules.rewardCents,pointsPerEuro:rules.pointsPerEuro});
+ assert.deepEqual(await response.json(),{code:example,name:"Testklant",points:125,rewardPoints:rules.rewardPoints,rewardCents:rules.rewardCents,pointsPerEuro:rules.pointsPerEuro,businessDetails:null});
 });
 test("unverified, disabled and unknown cards are refused",async()=>{
  card={...card,active:false};assert.equal((await POST(req(example))).status,404);
