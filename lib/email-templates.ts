@@ -1,8 +1,9 @@
+import {discountQrPng} from "./discount-qr";
 import {escapeHtml} from "./newsletter-rules";
 import {formatGiftCents} from "./gift-card-rules";
 import {renderReceiptPdf,type ReceiptSale} from "./receipt-pdf";
 
-export type MailContent={subject:string;html:string;text?:string;attachments?:{filename:string;content:string}[]};
+export type MailContent={subject:string;html:string;text?:string;attachments?:{filename:string;content:string;content_id?:string}[]};
 type Amount=number|string|{toString():string};
 type OrderMail={orderNumber:string;items:{quantity:number;productName:string;variantLabel:string|null;lineTotal:Amount}[];subtotal:Amount;discountTotal:Amount;shippingTotal:Amount;total:Amount;giftPaidCents:number;fulfillmentMethod:string};
 function euro(v:unknown){return `€ ${Number(v).toFixed(2).replace(".",",")}`}
@@ -22,8 +23,9 @@ export function giftMail(amountCents:number,code:string,expiresAt:Date):MailCont
  return {subject:"Jouw Baskets4areason-cadeaubon",html:shell("Jouw Baskets4areason-cadeaubon",`<p>Veel plezier met je cadeaubon!</p><p style="font-size:30px;font-weight:bold">${formatGiftCents(amountCents)}</p><p>Jouw code:</p><p style="font-size:20px;letter-spacing:1px;font-weight:bold">${escapeHtml(code)}</p><p>Geldig tot ${date}. Gebruik de code in de checkout van onze webshop of in de fysieke winkel in Zele. Je kunt je saldo in meerdere aankopen gebruiken.</p>`)};
 }
 function link(label:string,url:string|null){return url?'<a href="'+escapeHtml(url)+'">'+label+'</a>':'<span style="color:#777">'+label+' (test – niet actief)</span>'}
-export function newsletterPromoMail(code:string,unsubscribeUrl:string|null):MailContent{
- return {subject:"Welkom! Jouw 10% kortingscode van Baskets4areason",html:shell("Bedankt voor je inschrijving!",`<p>Je bent ingeschreven voor onze nieuwsbrief. Als welkomstcadeau ontvang je <strong>10% korting</strong> op je winkelmand, online of in onze fysieke winkel.</p><p style="font-size:20px;letter-spacing:1px;font-weight:bold;overflow-wrap:anywhere">${escapeHtml(code)}</p><p>Eenmalig geldig tot en met 30 januari 2027. Korting op artikelen, niet op leveringskosten of aankoop van een cadeaubon. Niet combineerbaar met een andere kortingscode of puntenbeloning.</p><p>Vul de code in tijdens het afrekenen of toon hem aan de kassa.</p><p>${link("Uitschrijven voor de nieuwsbrief",unsubscribeUrl)}</p>`)};
+export async function newsletterPromoMail(code:string,unsubscribeUrl:string|null,test=false):Promise<MailContent>{
+ const qr=await discountQrPng(code,test);
+ return {subject:"Welkom! Jouw 10% kortingscode van Baskets4areason",html:shell("Bedankt voor je inschrijving!",`<p>Je bent ingeschreven voor onze nieuwsbrief. Als welkomstcadeau ontvang je <strong>10% korting</strong> op je winkelmand, online of in onze fysieke winkel.</p><p style="text-align:center"><img src="cid:discount-qr" width="240" height="240" alt="QR-code van je kortingsbon" style="display:block;margin:auto;max-width:100%;height:auto"/></p><p style="text-align:center;font-size:20px;letter-spacing:1px;font-weight:bold;overflow-wrap:anywhere">${escapeHtml(code)}</p><p>Eenmalig geldig tot en met 30 januari 2027. Korting op artikelen, niet op leveringskosten of aankoop van een cadeaubon. Niet combineerbaar met een andere kortingscode of puntenbeloning.</p><p>Vul de code in tijdens het online afrekenen, of laat de QR-code scannen aan de kassa. Als de afbeelding niet zichtbaar is, gebruik dan de geschreven code.</p><p>${link("Uitschrijven voor de nieuwsbrief",unsubscribeUrl)}</p>`),attachments:[{filename:test?"TEST-Kortingsbon-QR.png":"Kortingsbon-QR.png",content:qr.toString("base64"),content_id:"discount-qr"}]};
 }
 export function newsletterConfirmMail(url:string|null):MailContent{return {subject:"Bevestig je inschrijving bij Baskets4areason",html:'<p>Je vroeg aan om onze nieuwsbrief te ontvangen.</p><p>'+link("Bevestig mijn inschrijving",url)+'</p><p>Deze link is 48 uur geldig. Niet aangevraagd? Negeer deze mail.</p>'}}
 export function loyaltyConfirmMail(url:string|null):MailContent{return {subject:"Jouw digitale klantenkaart – Baskets4areason",html:'<p>Open je persoonlijke digitale klantenkaart via onderstaande link. Geen app nodig!</p><p>'+link("Mijn klantenkaart openen",url)+'</p><p>De bevestigingslink is één uur geldig. Niet aangevraagd? Negeer deze mail.</p>'}}

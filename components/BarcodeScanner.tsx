@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import type { IScannerControls } from "@zxing/browser";
 
+import {scannedDiscountCode} from "@/lib/discount-qr-format";
 import { makeReader, isScannedBarcode, scannedLoyaltyCode } from "@/lib/barcode-reader";
 
 function cameraError(e: unknown) {
@@ -12,12 +13,12 @@ function cameraError(e: unknown) {
 }
 
 type ScanFeedback = {message:string; ok:boolean};
-type Props = {onRead:(code:string)=>void|Promise<ScanFeedback|void>; onClose:()=>void; continuous?:boolean; kind?:"barcode"|"loyalty"};
+type Props = {onRead:(code:string)=>void|Promise<ScanFeedback|void>; onClose:()=>void; continuous?:boolean; kind?:"barcode"|"loyalty"|"discount"};
 
 export default function BarcodeScanner({onRead,onClose,continuous=false,kind="barcode"}: Props) {
   const titleId = useId();
-  const loyalty=kind==="loyalty";
-  const scanHint=loyalty?"Houd de volledige QR-code of barcode van de klantenkaart in beeld.":"Houd de barcode scherp en volledig in beeld.";
+  const loyalty=kind==="loyalty",discount=kind==="discount";
+  const scanHint=discount?"Houd de volledige QR-code van de kortingsbon in beeld.":loyalty?"Houd de volledige QR-code of barcode van de klantenkaart in beeld.":"Houd de barcode scherp en volledig in beeld.";
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream|null>(null);
@@ -44,7 +45,17 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
   async function finish(code:string) {
     if(!armed.current || processing.current)return;
     // Keep barcode text exactly as read, including leading zeroes.
-    if(!isScannedBarcode(code))return;
+    if(!discount&&!isScannedBarcode(code))return;
+    if(discount){
+      const normalized=scannedDiscountCode(code);
+      if(!normalized){
+        setStatus("Dit is geen geldige kortingsbon-QR. Richt op de QR-code van de kortingsmail.");
+        setFeedback({ok:false,message:"Geen kortingsbon"});
+        if(!stream.current){armed.current=false;setMode("idle");}
+        return;
+      }
+      code=normalized;
+    }
     if(loyalty){
       const normalized=scannedLoyaltyCode(code);
       if(!normalized){
@@ -146,7 +157,7 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
       const result=await reader.decodeFromImageUrl(url);
       if(current!==generation.current)return;
       const code=result.getText();
-      if(!isScannedBarcode(code))throw new Error("Ongeldige barcode");
+      if(!discount&&!isScannedBarcode(code))throw new Error("Ongeldige barcode");
       armed.current=true;void finish(code);
     } catch {
       if(current===generation.current){setMode("idle");setStatus("Geen leesbare barcode gevonden. Maak een scherpe foto met de volledige barcode in beeld of probeer live te scannen.");}
@@ -154,12 +165,12 @@ export default function BarcodeScanner({onRead,onClose,continuous=false,kind="ba
   }
   return <dialog ref={dialog} className="barcode-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}}>
     <div className="barcode-dialog-head">
-      <h2 id={titleId}>{loyalty?"Klantenkaart scannen":"Barcode scannen"}</h2>
+      <h2 id={titleId}>{discount?"Kortingsbon scannen":loyalty?"Klantenkaart scannen":"Barcode scannen"}</h2>
       <button className="btn secondary barcode-close" type="button" disabled={mode==="processing"} onClick={close} aria-label="Scanner sluiten">{continuous?"Klaar":"Sluiten"}</button>
     </div>
     <div className="barcode-preview">
       <video ref={video} autoPlay muted playsInline aria-label="Camerabeeld"/>
-      {(mode==="live"||mode==="opening")&&(loyalty?<div aria-hidden="true" style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%, -50%)",width:"60%",aspectRatio:"1 / 1",border:"2px solid #e8c690",borderRadius:10,boxShadow:"0 0 0 140px #0002",pointerEvents:"none"}}/>:<div className="barcode-target" aria-hidden="true"/>)}
+      {(mode==="live"||mode==="opening")&&((loyalty||discount)?<div aria-hidden="true" style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%, -50%)",width:"60%",aspectRatio:"1 / 1",border:"2px solid #e8c690",borderRadius:10,boxShadow:"0 0 0 140px #0002",pointerEvents:"none"}}/>:<div className="barcode-target" aria-hidden="true"/>)}
     </div>
     <p className={`barcode-status${feedback ? feedback.ok ? " barcode-read-status" : " error" : ""}`} role="status">{status}</p>
     <div className="barcode-actions">

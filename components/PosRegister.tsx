@@ -6,6 +6,7 @@ import {billingFromCard,emptyPosBusiness} from "@/lib/pos-business-autofill";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Camera } from "lucide-react";
 import BarcodeScanner from "./BarcodeScanner";
+import {scannedDiscountCode,isDiscountScan} from "@/lib/discount-qr-format";
 import {scannedLoyaltyCode} from "@/lib/barcode-reader";
 import {splitDiscount,earnedPoints} from "@/lib/loyalty-rules";
 import { keypadValue, lineAmounts, parseManualCents, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
@@ -71,14 +72,20 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
   const [discountQuote,setDiscountQuote]=useState<{code:string;amountCents:number;subtotalCents:number}|null>(null);
   const [discountChecking,setDiscountChecking]=useState(false);
   const discountLock=useRef(false);
+  const discountCameraButton=useRef<HTMLButtonElement>(null);
   function clearDiscount(){setDiscountCode("");setDiscountQuote(null);setCashReceived("");}
-  async function checkDiscount(){
-    if(!discountCode.trim()||!cart.length||discountLock.current||busy||saleLock.current||pendingRequest.current)return;
+  async function checkDiscount(raw=discountCode,alreadyDecoded=false){
+    if(!raw.trim()||discountLock.current||busy||saleLock.current||pendingRequest.current||(sumup&&!sumupReady))return;
+    const code=!alreadyDecoded&&/^B4A-DISCOUNT[:\-]/i.test(raw.trim())?scannedDiscountCode(raw.trim()):raw.trim().toUpperCase();
+    if(!code){setDiscountQuote(null);setError("Ongeldige kortingsbon-QR.");return;}
+    setDiscountCode(code);setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");setError("");
+    if(!cart.length){setError("Kortingsbon ingevuld. Voeg artikelen toe en klik op Toepassen.");return;}
     const subtotalCents=totalCents;
-    discountLock.current=true;setDiscountChecking(true);setError("");setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");
+    discountLock.current=true;setDiscountChecking(true);
     try{
-      const r=await fetch("/api/pos/discount",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:discountCode,subtotalCents}),cache:"no-store"});
+      const r=await fetch("/api/pos/discount",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,subtotalCents}),cache:"no-store",signal:AbortSignal.timeout(15000)});
       const d=await r.json();if(!r.ok)throw new Error(d.error||"Kortingscode niet geldig.");
+      if(d.code!==code||!Number.isSafeInteger(d.amountCents)||d.amountCents<=0||d.amountCents>=subtotalCents)throw new Error("Kortingscode kon niet worden gecontroleerd.");
       setDiscountQuote({code:d.code,amountCents:d.amountCents,subtotalCents});
     }catch(e){setError(e instanceof Error?e.message:"Kortingscode controleren mislukt.");}
     finally{discountLock.current=false;setDiscountChecking(false);}
@@ -173,7 +180,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
   },[sumup,sumupAttempt?.id,sumupReady]);
   const scanLock = useRef(false);
   const [searching, setSearching] = useState(false);
-  const [cameraTarget,setCameraTarget]=useState<"product"|"loyalty"|null>(null);
+  const [cameraTarget,setCameraTarget]=useState<"product"|"loyalty"|"discount"|null>(null);
   const cameraOpen=cameraTarget!==null;
   useEffect(()=>{if(busy||(sumup&&!sumupReady))setCameraTarget(null);},[busy,sumup,sumupReady]);
   const [manualAmount, setManualAmount] = useState("");
@@ -369,7 +376,23 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
     void checkLoyalty(code);
   }
 
+  function openDiscountCamera(){
+    if(busy||saleLock.current||scanLock.current||loyaltyLookupLock.current||discountLock.current||giftChecking||cameraOpen||quickMode||pendingRequest.current||(sumup&&!sumupReady))return;
+    if(autoScanTimer.current)clearTimeout(autoScanTimer.current);
+    setQuery("");lastAutoScan.current="";setResults([]);setError("");setCameraTarget("discount");
+  }
+  function closeDiscountCamera(){
+    setCameraTarget(null);
+    setTimeout(()=>discountCameraButton.current?.focus(),50);
+  }
+  function readDiscountCamera(code:string){
+    closeDiscountCamera();
+    // The scanner has already extracted the actual coupon from the namespaced QR.
+    void checkDiscount(code,true);
+  }
+
   async function readCameraBarcode(code:string) {
+    if(isDiscountScan(code))return {ok:false,message:"Dit is een kortingsbon. Gebruik Scan kortingsbon bij Afrekenen."};
     if(/^B4L-/i.test(code.trim()))return {ok:false,message:"Dit is een klantenkaart. Gebruik Scan klantenkaart bij Afrekenen."};
     if(scanLock.current||saleLock.current||quickMode||pendingRequest.current||(sumup&&!sumupReady)){
       return {ok:false,message:"De kassa is bezet. Rond de vorige handeling eerst af."};
@@ -411,6 +434,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
     const q = query.trim();
     if (!q || scanLock.current || saleLock.current || loyaltyLookupLock.current || pendingRequest.current || quickMode || cameraOpen) return;
     if(/^B4L-/i.test(q)){setQuery("");await checkLoyalty(q);focusScanner();return;}
+    if(isDiscountScan(q)){setQuery("");const code=scannedDiscountCode(q);if(code)await checkDiscount(code,true);else setError("Ongeldige kortingsbon-QR.");focusScanner();return;}
     scanLock.current = true;
     setSearching(true);
     lastAutoScan.current = q;
@@ -618,10 +642,11 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
           </div>
           <div className="loyalty-pos">
             <label htmlFor="pos-discount-code">Kortingscode</label>
-            <div className="gift-code-row"><input id="pos-discount-code" className="input" placeholder="NIEUWS-…" value={discountCode} maxLength={100} disabled={busy||discountChecking||!!pendingRequest.current} onChange={e=>{setDiscountCode(e.target.value.toUpperCase());setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void checkDiscount();}}}/><button type="button" className="btn secondary" disabled={busy||discountChecking||!!pendingRequest.current||!cart.length||!discountCode.trim()} onClick={()=>void checkDiscount()}>{discountChecking?"Controleren…":"Toepassen"}</button></div>
+            <div className="gift-code-row"><input id="pos-discount-code" className="input" placeholder="NIEUWS-…" value={discountCode} maxLength={100} disabled={busy||discountChecking||cameraOpen||!!pendingRequest.current} onChange={e=>{setDiscountCode(e.target.value.toUpperCase());setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void checkDiscount();}}}/><button type="button" className="btn secondary" disabled={busy||discountChecking||cameraOpen||!!pendingRequest.current||!cart.length||!discountCode.trim()} onClick={()=>void checkDiscount()}>{discountChecking?"Controleren…":"Toepassen"}</button></div>
+            <button ref={discountCameraButton} type="button" className="btn secondary" style={{width:"100%",minHeight:48,marginTop:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} disabled={busy||searching||loyaltyChecking||giftChecking||discountChecking||cameraOpen||!!quickMode||!!pendingRequest.current||(sumup&&!sumupReady)} onClick={openDiscountCamera}><Camera size={19} aria-hidden="true"/> Scan kortingsbon</button>
             {discountQuote&&couponDiscount>0&&<p role="status">Kortingscode toegepast.</p>}
             {discountCode.trim()&&!couponDiscount&&!discountChecking&&<p className="muted small">Pas de code toe voor deze winkelmand. Bij een gewijzigd totaal opnieuw toepassen.</p>}
-            {discountCode&&<button type="button" className="text-btn" disabled={busy||discountChecking||!!pendingRequest.current} onClick={clearDiscount}>Kortingscode verwijderen</button>}
+            {discountCode&&<button type="button" className="text-btn" disabled={busy||discountChecking||cameraOpen||!!pendingRequest.current} onClick={clearDiscount}>Kortingscode verwijderen</button>}
           </div>
           {couponDiscount>0&&<div className="pos-tax"><span>Kortingscode</span><strong>− {euro(couponDiscount/100)}</strong></div>}
           {loyaltyDiscount>0&&<div className="pos-tax"><span>Puntenkorting</span><strong>− {euro(loyaltyDiscount/100)}</strong></div>}
@@ -660,6 +685,8 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
 
       {cameraTarget==="product"&&!busy&&<BarcodeScanner key="product" continuous onRead={readCameraBarcode} onClose={()=>{setCameraTarget(null);focusScanner();}}/>}
       {cameraTarget==="loyalty"&&!busy&&<BarcodeScanner key="loyalty" kind="loyalty" onRead={readLoyaltyCamera} onClose={closeLoyaltyCamera}/>}
+
+      {cameraTarget==="discount"&&!busy&&<BarcodeScanner key="discount" kind="discount" onRead={readDiscountCamera} onClose={closeDiscountCamera}/>}
 
       {quickMode && (
         <div className="pos-quick-overlay" role="dialog" aria-modal="true" aria-labelledby="quick-product-title">

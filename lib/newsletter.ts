@@ -64,7 +64,7 @@ export async function subscribe(email:string,now=new Date()){
  try{
   const {from,base}=mailSettings();
   const url=base+"/nieuwsbrief/uitschrijven?token="+issued.unsubscribeToken;
-  const r=await provider("emails",{from,to:[email],...newsletterPromoMail(issued.code,url),headers:{"List-Unsubscribe":"<"+base+"/api/newsletter/unsubscribe?token="+issued.unsubscribeToken+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}},"newsletter-promo-"+issued.id);
+  const r=await provider("emails",{from,to:[email],...await newsletterPromoMail(issued.code,url),headers:{"List-Unsubscribe":"<"+base+"/api/newsletter/unsubscribe?token="+issued.unsubscribeToken+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}},"newsletter-promo-"+issued.id);
   if(!r.ok)throw new Error("Mail HTTP "+r.status);
   const accepted=await r.json().catch(()=>null);
   if(typeof accepted?.id!=="string"||!accepted.id)throw new Error("Onvolledig providerantwoord");

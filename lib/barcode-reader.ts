@@ -1,9 +1,9 @@
-export async function makeReader(kind:"barcode"|"loyalty"="barcode") {
+export async function makeReader(kind:"barcode"|"loyalty"|"discount"="barcode") {
   const [{BrowserMultiFormatReader}, {BarcodeFormat, DecodeHintType}] = await Promise.all([
     import("@zxing/browser"), import("@zxing/library"),
   ]);
   const hints = new Map();
-  hints.set(DecodeHintType.POSSIBLE_FORMATS, kind==="loyalty"?[BarcodeFormat.QR_CODE,BarcodeFormat.CODE_128]:[
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, kind==="discount"?[BarcodeFormat.QR_CODE]:kind==="loyalty"?[BarcodeFormat.QR_CODE,BarcodeFormat.CODE_128]:[
     BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
     BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.ITF,
     BarcodeFormat.CODABAR,

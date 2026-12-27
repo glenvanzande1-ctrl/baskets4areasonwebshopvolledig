@@ -3,15 +3,17 @@ import assert from "node:assert/strict";
 import {emailTestTypes} from "../lib/email-test-types";
 import {exampleMail} from "../lib/email-tests";
 
-test("all ten templates use fictitious data, test label, no live confirmation links or tokens",()=>{
+test("all ten templates use fictitious data, test label, no live confirmation links or tokens",async()=>{
  for(const {id} of emailTestTypes){
-  const m=exampleMail(id);assert.ok(m.subject.startsWith("[TEST] "));assert.match(m.html,/TESTMAIL/);
+  const m=await exampleMail(id);assert.ok(m.subject.startsWith("[TEST] "));assert.match(m.html,/TESTMAIL/);
   assert.doesNotMatch(m.html,/href=/);assert.doesNotMatch(m.html,/token=/);
   if(id==="gift")assert.match(m.html,/TEST-NIET-GELDIG/);
   if(id==="receipt"){
    assert.equal(m.attachments?.length,1);assert.match(m.attachments![0].filename,/^TEST-Kassaticket/);
    const pdf=Buffer.from(m.attachments![0].content,"base64").toString("ascii");
    assert.match(pdf,/^%PDF-1.4/);assert.ok(pdf.includes(Buffer.from("TESTTICKET - NIET GELDIG").toString("hex")));
+  }else if(id==="newsletter-confirm"){
+   assert.equal(m.attachments?.length,1);assert.equal(m.attachments?.[0].content_id,"discount-qr");assert.match(m.html,/cid:discount-qr/);
   }else assert.equal(m.attachments,undefined);
  }
 });

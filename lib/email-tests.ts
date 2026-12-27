@@ -6,7 +6,7 @@ import {resendFetch} from "./resend-transport";
 import {isTestMode,testMailAddress} from "./environment";
 
 // No order, customer, payment or accounting modules: examples are generated entirely in memory.
-export function exampleMail(type:EmailTestType,now=new Date("2026-12-24T10:00:00Z")):MailContent{
+export async function exampleMail(type:EmailTestType,now=new Date("2026-12-24T10:00:00Z")):Promise<MailContent>{
  const order={orderNumber:"TEST-0001",fulfillmentMethod:"PICKUP",items:[{quantity:1,productName:"Voorbeeld geschenkmand",variantLabel:"Standaard",lineTotal:25}],subtotal:25,discountTotal:0,shippingTotal:0,total:25,giftPaidCents:0};
  let mail:MailContent;
  switch(type){
@@ -16,7 +16,7 @@ export function exampleMail(type:EmailTestType,now=new Date("2026-12-24T10:00:00
   case "order-shipped":mail=readyMail({...order,fulfillmentMethod:"DELIVERY"});break;
   case "gift":mail=giftMail(2500,"TEST-NIET-GELDIG",giftExpiry(now));break;
   case "welcome":mail=welcomeMail("Testklant");break;
-  case "newsletter-confirm":mail=newsletterPromoMail("TEST-NIET-GELDIG",null);break;
+  case "newsletter-confirm":mail=await newsletterPromoMail("TEST-NIET-GELDIG",null,true);break;
   case "newsletter":mail={subject:"Een kleine verrassing van Baskets4areason",html:newsletterHtml({subject:"Een kleine verrassing van Baskets4areason",title:"Ontdek onze geschenkmanden",body:"Verras iemand met een heerlijke geschenkmand. Dit is een fictieve nieuwsbrief om de opmaak te controleren.",imageUrl:"",actionLabel:"",actionUrl:""},null)};break;
   case "loyalty-confirm":mail=loyaltyConfirmMail(null);break;
   case "loyalty-permanent":mail=loyaltyPermanentMail(null);break;
@@ -49,7 +49,7 @@ export async function sendExampleMail(type:EmailTestType,email:string,idempotenc
  if(/^(["']).*\1$/.test(from))return {ok:false as const,status:503,error:"EMAIL_FROM/NEWSLETTER_FROM bevat aanhalingstekens rond de volledige waarde. Verwijder deze in Vercel en deploy opnieuw."};
  if(isTestMode()&&!testMailAddress())return {ok:false as const,status:503,error:"Deze afzonderlijke testinstallatie vereist TEST_EMAIL_TO."};
  const recipient=isTestMode()?testMailAddress()!:email;
- const result=await resendFetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idempotency},signal:AbortSignal.timeout(15000),body:JSON.stringify({from,to:[recipient],...exampleMail(type)})});
+ const result=await resendFetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idempotency},signal:AbortSignal.timeout(15000),body:JSON.stringify({from,to:[recipient],...await exampleMail(type)})});
  const data=await result.json().catch(()=>null);
  if(!result.ok||typeof data?.id!=="string")return {ok:false as const,status:502,error:describeResendError(result.status,data,key)};
  return {ok:true as const,recipient,id:data.id as string};
