@@ -13,7 +13,7 @@ export function NewsletterForm({promo=false,onSuccess}:{promo?:boolean;onSuccess
  }catch(e){setError(true);setMessage(e instanceof Error?e.message:"Probeer opnieuw.");}finally{setBusy(false);lock.current=false;}}}>
  <div className="newsletter-input-row"><input type="email" aria-label="E-mailadres" placeholder="Jouw e-mailadres" required maxLength={254} autoComplete="email" disabled={busy||done} value={email} onChange={e=>setEmail(e.target.value)}/><button type="submit" disabled={busy||!consent||done}>{busy?"Even geduld…":done?"Ingeschreven":promo?"Ontvang mijn 10% korting":"Inschrijven →"}</button></div>
  <div hidden><input name="website" tabIndex={-1} autoComplete="off"/></div>
- <label className="newsletter-consent"><input type="checkbox" required disabled={busy||done} checked={consent} onChange={e=>setConsent(e.target.checked)}/> Ik wil de nieuwsbrief en acties ontvangen. Uitschrijven kan op elk moment.</label>
+ <label className="newsletter-consent"><input type="checkbox" required disabled={busy||done} checked={consent} onChange={e=>setConsent(e.target.checked)}/> Ik wil de nieuwsbrief en acties ontvangen. Uitschrijven kan op elk moment.</label><p className="muted small"><a href="/privacybeleid" target="_blank" rel="noopener noreferrer">Privacybeleid</a></p>
  {message&&<p role={error?"alert":"status"}>{message}</p>}</form>
 }
 export default function NewsletterSignup(){

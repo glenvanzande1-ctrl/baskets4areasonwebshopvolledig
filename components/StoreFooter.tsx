@@ -1,3 +1,14 @@
+import {Suspense} from "react";
+import {businessInfo,policyLinks} from "@/lib/shop-legal";
+import {getFooterPayments,type FooterPayment} from "@/lib/footer-payments";
+
+export function PaymentBadges({methods}:{methods:FooterPayment[]}){
+ if(!methods.length)return <p className="shop-payment-fallback">Veilig online betalen via Mollie</p>;
+ return <ul className="shop-payment-logos" aria-label="Online betaalmethoden">{methods.map(m=><li key={m.id} title={m.label}>{m.image?<img src={m.image} alt={m.label} width="44" height="33"/>:<span>{m.label}</span>}</li>)}</ul>;
+}
+async function EnabledPaymentBadges(){
+ return <PaymentBadges methods={await getFooterPayments()}/>;
+}
 export default function StoreFooter() {
   return (
     <footer className="shop-footer">
@@ -15,7 +26,9 @@ export default function StoreFooter() {
         <div>
           <strong>Service</strong>
           <p>Zandberg 10<br />9240 Zele, België</p>
-          <p>Afhalen op afspraak · Regionale levering volgens beschikbaarheid.</p>
+          <a href={"mailto:"+businessInfo.email}>{businessInfo.email}</a>
+          <a href={"tel:"+businessInfo.phoneHref}>{businessInfo.phone}</a>
+          <a href="/verzendbeleid">Afhalen &amp; levering</a>
         </div>
         <div>
           <strong>Waarom Baskets4areason</strong>
@@ -24,7 +37,13 @@ export default function StoreFooter() {
           <p>Realtime voorraad</p>
         </div>
       </div>
-      <div className="shop-footer-bottom">© {new Date().getFullYear()} Baskets4areason · EST 2017</div>
+      <div className="shop-footer-legal">
+        <Suspense fallback={<PaymentBadges methods={[]}/>}><EnabledPaymentBadges/></Suspense>
+        <div className="shop-footer-legal-row">
+          <span>© {new Date().getFullYear()} Baskets4areason</span>
+          <nav aria-label="Wettelijke informatie">{policyLinks.map(p=><a key={p.href} href={p.href}>{p.label}</a>)}</nav>
+        </div>
+      </div>
     </footer>
   );
 }

@@ -6,7 +6,7 @@ export default function LoyaltySignup(){
  <label>Naam<input className="input" required maxLength={100} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
  <label>E-mailadres<input className="input" type="email" required maxLength={254} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
  <div hidden><input name="website" tabIndex={-1} autoComplete="off"/></div>
- <p className="muted small">Je e-mailadres wordt gebruikt om je klantenkaart terug te vinden en je puntensaldo te beheren. Je wordt niet automatisch ingeschreven voor nieuwsbrieven.</p>
+ <p className="muted small">Je e-mailadres wordt gebruikt om je klantenkaart terug te vinden en je puntensaldo te beheren. Je wordt niet automatisch ingeschreven voor nieuwsbrieven. <a className="link" href="/privacybeleid" target="_blank" rel="noopener noreferrer">Privacybeleid</a>.</p>
  <button className="btn" disabled={busy}>{busy?"Even geduld…":"Mijn klantenkaart aanvragen"}</button>
  {msg&&<p role={failed?"alert":"status"} className={failed?"error":"loyalty-success"}>{msg}</p>}
  </form>

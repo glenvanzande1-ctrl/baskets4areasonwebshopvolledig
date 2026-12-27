@@ -1,0 +1,29 @@
+/* Only the public storefront footer and informational pages. */
+.shop-footer-legal{background:#fff;color:#5c5b56;text-align:center;padding:24px 18px 26px;border-top:1px solid #e8e4dc}
+.shop-payment-logos{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;list-style:none;padding:0;margin:0 auto 15px}
+.shop-payment-logos li{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:33px;padding:2px 4px;background:#fff;border:1px solid #e5e3de;border-radius:4px}
+.shop-payment-logos img{display:block;width:40px;height:30px;object-fit:contain}
+.shop-payment-logos span{font-size:.67rem;font-weight:600;color:#293330}
+.shop-payment-fallback{margin:0 0 15px;font-size:.78rem;color:#615b50}
+.shop-footer-legal-row{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 14px;font-size:.75rem;line-height:1.55;letter-spacing:.015em}
+.shop-footer-legal-row nav{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 16px}
+.shop-footer-legal-row a{color:#5c5b56;text-decoration:none;padding:5px 0}
+.shop-footer-legal-row a:hover,.shop-footer-legal-row a:focus-visible{color:#8e6632;text-decoration:underline;text-underline-offset:3px}
+.shop-policy-page{max-width:1180px!important;margin:0 auto;padding:40px 30px 64px!important;color:#182321}
+.shop-policy-page>.back{display:inline-block;margin-bottom:24px}
+.shop-policy-heading{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(2rem,4.2vw,3.8rem);line-height:1.12;margin:0 0 24px}
+.shop-policy-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:44px;align-items:start}
+.shop-policy-nav{display:grid;gap:4px;border-top:1px solid #e6dfd4;padding-top:12px}
+.shop-policy-nav a{padding:9px 10px;color:#625b50;border-radius:3px;font-size:.91rem;line-height:1.35}
+.shop-policy-nav a[aria-current="page"]{background:#f4efe6;font-weight:700;color:#41321b}
+.shop-policy-text{max-width:780px;font-size:1rem;line-height:1.72}
+.shop-policy-text h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;font-size:1.45rem;margin:30px 0 10px;line-height:1.25}
+.shop-policy-text h2:first-child{margin-top:0}
+.shop-policy-text p{margin:0 0 15px}
+.shop-policy-text ul,.shop-policy-text ol{padding-left:22px;margin:0 0 18px}
+.shop-policy-text li{margin:5px 0}
+.shop-policy-text a{color:#825e2e;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.shop-policy-text address{font-style:normal;line-height:1.7}
+.shop-policy-text .policy-details{border:1px solid #e6dfd4;background:#faf8f4;border-radius:9px;padding:20px;margin:0 0 20px}
+.shop-policy-text .policy-model{white-space:pre-wrap;padding:18px;border:1px solid #ded9cf;border-radius:7px;background:#faf8f4;font:inherit}
+@media(max-width:700px){.shop-footer-legal{padding:20px 14px}.shop-footer-legal-row{flex-direction:column}.shop-footer-legal-row nav{gap:4px 14px}.shop-footer-legal-row a{padding:7px 0}.shop-policy-page{padding:26px 18px 40px!important}.shop-policy-grid{display:flex;flex-direction:column;gap:22px}.shop-policy-nav{display:flex;flex-wrap:wrap;width:100%;gap:3px}.shop-policy-nav a{font-size:.82rem;padding:8px}.shop-policy-text{font-size:.95rem;min-width:0;width:100%}}

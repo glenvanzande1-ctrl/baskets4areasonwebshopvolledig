@@ -1,3 +1,4 @@
+import StoreFooter from "@/components/StoreFooter";
 import CustomerProfileForm from "@/components/CustomerProfileForm";
 import {businessDetails} from "@/lib/business-customer";
 import {redirect} from "next/navigation";
@@ -46,5 +47,5 @@ export default async function Account(){
    <a className="tile" href="/account/bestellingen"><strong>Bestellingen</strong><p>Bekijk je bestellingen en betaalstatus →</p></a>
   </div>
   <form action="/api/customer/logout" method="post"><button className="btn secondary">Uitloggen</button></form>
- </main></>;
+ </main><StoreFooter/></>;
 }
