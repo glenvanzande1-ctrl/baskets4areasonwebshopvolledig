@@ -347,6 +347,7 @@ model CartItem {
 
 
 model Order {
+  discountReservationId String?
   businessDetails Json?
   id                String            @id @default(cuid())
   orderNumber       String            @unique
@@ -434,6 +435,8 @@ model Payment {
 
 
 model PosSale {
+  discountCode String?
+  discountTotal Decimal @default(0) @db.Decimal(10, 2)
   businessDetails Json?
   id            String           @id @default(cuid())
   saleNumber    String           @unique
@@ -527,6 +530,10 @@ model PosReturnItem {
 
 
 model DiscountCode {
+  reservedCount Int @default(0)
+  newsletterSubscriberId String? @unique
+  newsletterMailSentAt DateTime?
+  newsletterMailAttemptAt DateTime?
   id             String       @id @default(cuid())
   code           String       @unique
   type           DiscountType

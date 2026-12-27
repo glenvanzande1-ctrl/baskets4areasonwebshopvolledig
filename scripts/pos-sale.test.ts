@@ -19,6 +19,7 @@ let inventoryUpdates: any[];
 let movements: any[];
 let voucher: any={id:"voucher",status:"ACTIVE",expiresAt:new Date(Date.now()+86400000),balanceCents:5000,reservedCents:0};
 let giftUse:any;
+let discount={id:"coupon",code:"NIEUWS-TEST",active:true,type:"PERCENT",value:10,maxUses:1,usedCount:0,reservedCount:0};
 let card={id:"card",cardCode:"B4L-0123456789ABCDEF",active:true,verifiedAt:new Date(),points:150};
 let pointLog=new Map<string,any>();
 
@@ -42,6 +43,7 @@ const tx = {
    findUniqueOrThrow:async()=>({...voucher}),
    updateMany:async({where,data}:any)=>{if(where.balanceCents!==voucher.balanceCents||where.reservedCents!==voucher.reservedCents)return{count:0};voucher.balanceCents-=data.balanceCents.decrement;return{count:1};}
   },
+  discountCode:{findUnique:async()=>({...discount}),updateMany:async({where,data}:any)=>{if(where.usedCount!==undefined&&(where.usedCount!==discount.usedCount||where.reservedCount!==discount.reservedCount))return{count:0};if(where.reservedCount?.gt!==undefined&&discount.reservedCount<=where.reservedCount.gt)return{count:0};discount.reservedCount+=(data.reservedCount.increment??0)-(data.reservedCount.decrement??0);discount.usedCount+=data.usedCount?.increment??0;return{count:1}}},
   giftCardUse:{create:async({data}:any)=>{giftUse=data;return data;}}
 
 };
@@ -117,4 +119,11 @@ test("business POS sale stores immutable billing snapshot; private sale has no c
  assert.equal(saved.businessDetails,undefined);
  await assert.rejects(createPosSale({userId:"cashier",items:[manual],paymentMethod:"CARD",businessDetails:{...b,vatNumber:"BE123"}}));
  assert.equal(saved,undefined);
+});
+
+test("newsletter coupon applies to actual cash sale and is consumed",async()=>{
+ discount.usedCount=0;discount.reservedCount=0;
+ await createPosSale({userId:"cashier",items:[{variantId:"known",quantity:2}],paymentMethod:"CASH",cashReceived:25,discountCode:"NIEUWS-TEST",expectedDiscountCents:250});
+ assert.equal(String(saved.total),"22.5");assert.equal(String(saved.discountTotal),"2.5");assert.equal(String(saved.changeDue),"2.5");assert.equal(saved.discountCode,"NIEUWS-TEST");assert.equal(discount.usedCount,1);assert.equal(discount.reservedCount,0);
+ await assert.rejects(createPosSale({userId:"cashier",items:[{variantId:"known",quantity:2}],paymentMethod:"CASH",cashReceived:25,discountCode:"NIEUWS-TEST",expectedDiscountCents:250}),/gebruikt/);
 });

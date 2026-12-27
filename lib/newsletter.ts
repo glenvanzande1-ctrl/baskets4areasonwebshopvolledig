@@ -1,8 +1,9 @@
-import {newsletterConfirmMail} from "@/lib/email-templates";
+import {newsletterPromoMail} from "@/lib/email-templates";
 import {resendFetch} from "@/lib/resend-transport";
 import {randomBytes,randomUUID,createHash} from "node:crypto";
 import {prisma} from "@/lib/db";
 import {Prisma} from "@prisma/client";
+import {NEWSLETTER_PROMO_END,NEWSLETTER_PROMO_PERCENT,newsletterPromoActive} from "./newsletter-promotion";
 import {campaignSchema,newsletterHtml, type CampaignContent} from "@/lib/newsletter-rules";
 export const token=()=>randomBytes(32).toString("hex");
 export const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
@@ -23,25 +24,35 @@ async function provider(path:string,body:unknown,id:string){
  const {key}=mailSettings();
  return resendFetch("https://api.resend.com/"+path,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
 }
-export async function subscribe(email:string){
- const {from,base}=mailSettings();const secret=token(),now=new Date(),digest=hash(secret);
- let created=false;
+export async function subscribe(email:string,now=new Date()){
+ email=email.trim().toLowerCase();
+ const promo=newsletterPromoActive(now);
+ let issued:{id:string;code:string;unsubscribeToken:string}|null=null;
+ let pending=false;
  for(let attempt=0;attempt<3;attempt++){
   try{
-   created=await prisma.$transaction(async tx=>{
+   const result=await prisma.$transaction(async tx=>{
     const old=await tx.newsletterSubscriber.findUnique({where:{email}});
-    if(old?.status==="ACTIVE")return false;
-    if(old?.confirmationRequestedAt&&now.getTime()-old.confirmationRequestedAt.getTime()<900000){
-     if(!old.confirmTokenHash)throw new NewsletterSignupError("NL-WAIT","Vorige bevestigingsmail is mislukt; wacht maximaal 15 minuten voor een nieuwe poging.");
-     return false;
+    const recent=old?.confirmationRequestedAt&&now.getTime()-old.confirmationRequestedAt.getTime()<900000;
+    const existing=old&&promo?await tx.discountCode.findUnique({where:{newsletterSubscriberId:old.id}}):null;
+    const wantsMail=promo&&(!existing||(!existing.newsletterMailSentAt&&existing.usedCount===0));
+    const retryReady=!existing?.newsletterMailAttemptAt||now.getTime()-existing.newsletterMailAttemptAt.getTime()>=900000;
+    // Explicit consent is recorded immediately. Old pending/unsubscribed addresses
+    // are only reactivated when they actually submit this form again.
+    if(!old||old.status!=="ACTIVE"||wantsMail&&retryReady){
+     if(!recent&&await tx.newsletterSubscriber.count({where:{confirmationRequestedAt:{gte:new Date(now.getTime()-3600000)}}})>=100)throw new NewsletterSignupError("NL-WAIT","Tijdelijke inschrijflimiet bereikt.");
     }
-    const recent=await tx.newsletterSubscriber.count({where:{confirmationRequestedAt:{gte:new Date(now.getTime()-3600000)}}});
-    if(recent>=100)throw new NewsletterSignupError("NL-WAIT","Tijdelijke inschrijflimiet bereikt.");
-    const data={confirmTokenHash:digest,confirmExpiresAt:new Date(now.getTime()+48*3600000),confirmationRequestedAt:now};
-    await tx.newsletterSubscriber.upsert({where:{email},create:{email,unsubscribeToken:token(),...data},update:data});
-    return true;
+    const consent={status:"ACTIVE" as const,consentSource:"WEBSITE",consentNote:"Expliciete toestemming via nieuwsbriefinschrijving (single opt-in)",consentedAt:now,unsubscribedAt:null,confirmTokenHash:null,confirmExpiresAt:null,confirmationRequestedAt:now};
+    const subscriber=old?.status==="ACTIVE"?old:await tx.newsletterSubscriber.upsert({where:{email},create:{email,unsubscribeToken:token(),...consent},update:consent});
+    if(!promo)return {issued:null,pending:false};
+    if(existing?.newsletterMailSentAt||existing&&existing.usedCount>0)return {issued:null,pending:false};
+    if(existing&&!retryReady)return {issued:null,pending:true};
+    if(old?.status==="ACTIVE")await tx.newsletterSubscriber.update({where:{id:subscriber.id},data:{confirmationRequestedAt:now}});
+    const d=existing?await tx.discountCode.update({where:{id:existing.id},data:{newsletterMailAttemptAt:now}}):
+     await tx.discountCode.create({data:{code:"NIEUWS-"+randomBytes(12).toString("hex").toUpperCase(),type:"PERCENT",value:NEWSLETTER_PROMO_PERCENT,active:true,endsAt:new Date(NEWSLETTER_PROMO_END),maxUses:1,newsletterSubscriberId:subscriber.id,newsletterMailAttemptAt:now}});
+    return {issued:{id:d.id,code:d.code,unsubscribeToken:subscriber.unsubscribeToken},pending:false};
    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-   break;
+   issued=result.issued;pending=result.pending;break;
   }catch(e){
    if(e instanceof NewsletterSignupError)throw e;
    const code=e instanceof Prisma.PrismaClientKnownRequestError?e.code:"onbekend";
@@ -49,23 +60,21 @@ export async function subscribe(email:string){
    throw new NewsletterSignupError("NL-DB","Databasebewerking mislukt: "+code);
   }
  }
- if(!created)return;
- const url=base+"/nieuwsbrief/bevestigen?token="+secret;
- let response:Response;
+ if(!issued)return {promo,mailPending:pending};
  try{
-  response=await provider("emails",{from,to:[email],...newsletterConfirmMail(url)},"newsletter-confirm-"+digest);
+  const {from,base}=mailSettings();
+  const url=base+"/nieuwsbrief/uitschrijven?token="+issued.unsubscribeToken;
+  const r=await provider("emails",{from,to:[email],...newsletterPromoMail(issued.code,url),headers:{"List-Unsubscribe":"<"+base+"/api/newsletter/unsubscribe?token="+issued.unsubscribeToken+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}},"newsletter-promo-"+issued.id);
+  if(!r.ok)throw new Error("Mail HTTP "+r.status);
+  const accepted=await r.json().catch(()=>null);
+  if(typeof accepted?.id!=="string"||!accepted.id)throw new Error("Onvolledig providerantwoord");
+  await prisma.discountCode.update({where:{id:issued.id},data:{newsletterMailSentAt:new Date()}});
+  return {promo,mailPending:false};
  }catch{
-  // Network timeout may mean the email WAS sent. Preserve its valid token.
-  throw new NewsletterSignupError("NL-MAIL","Geen antwoord van de mailprovider; controleer de verzendstatus.");
- }
- if(!response.ok){
-  // Clear a rejected confirmation token, but retain the last attempt timestamp
-  // so abuse limits stay effective and the next retry doesn't report success.
-  if(response.status>=400&&response.status<500&&response.status!==408&&response.status!==409){
-   try{await prisma.newsletterSubscriber.updateMany({where:{email,confirmTokenHash:digest},data:{confirmTokenHash:null,confirmExpiresAt:null}})}
-   catch{throw new NewsletterSignupError("NL-DB","Bijwerken van mislukte bevestiging mislukt.")}
-  }
-  throw new NewsletterSignupError("NL-MAIL","Mailprovider antwoordde HTTP "+response.status+".");
+  // Registration and the unique code are already committed. Retrying after
+  // 15 minutes uses the exact same code and provider idempotency key.
+  console.warn("[newsletter/signup] kortingsmail niet bevestigd");
+  return {promo,mailPending:true};
  }
 }
 export async function confirm(secret:string){

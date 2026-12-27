@@ -10,13 +10,13 @@ export async function POST(req:Request){
  const email=emailSchema.safeParse(data.email);
  if(!email.success||data.consent!==true)return NextResponse.json({error:"Vul een geldig e-mailadres in en geef toestemming."},{status:400});
  try{
-  await subscribe(email.data);
-  return NextResponse.json({ok:true});
+  const result=await subscribe(email.data);
+  return NextResponse.json({ok:true,...result});
  }catch(e){
   const code=e instanceof NewsletterSignupError?e.code:"NL-DB";
   // No email addresses, tokens, secrets or raw provider/Prisma responses in this log.
   console.warn("[newsletter/signup]",code,e instanceof NewsletterSignupError?e.detail:"Onverwachte fout");
-  const error=code==="NL-WAIT"?"Probeer het over 15 minuten opnieuw.":code==="NL-MAIL"?"De bevestigingsmail kon niet worden gegarandeerd. Controleer je inbox en probeer later opnieuw.":"Inschrijven lukt momenteel niet. Probeer het later opnieuw.";
+  const error=code==="NL-WAIT"?"Probeer het over 15 minuten opnieuw.":code==="NL-MAIL"?"De kortingsmail kon niet worden gegarandeerd. Controleer je inbox en probeer later opnieuw.":"Inschrijven lukt momenteel niet. Probeer het later opnieuw.";
   return NextResponse.json({error: error+" ("+code+")"},{status:code==="NL-WAIT"?429:503});
  }
 }

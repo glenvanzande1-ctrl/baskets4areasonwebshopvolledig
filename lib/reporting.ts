@@ -83,7 +83,7 @@ export async function getReport(period: ReportPeriod) {
   const onlineNet = orders.reduce((s, o) => s + Number(o.netTotal), 0);
   const onlineTax = orders.reduce((s, o) => s + Number(o.taxTotal), 0);
   const shipping = orders.reduce((s, o) => s + Number(o.shippingTotal), 0);
-  const discountsTotal = orders.reduce((s, o) => s + Number(o.discountTotal), 0);
+  const discountsTotal = orders.reduce((s, o) => s + Number(o.discountTotal), 0)+posSales.reduce((s,p)=>s+Number(p.discountTotal??0),0);
 
   let posGross = 0, posNet = 0, posTax = 0, returnGross = 0, cash = 0, card = 0, posGift = 0;
   const productMap = new Map<string, { name: string; quantity: number; revenue: number }>();

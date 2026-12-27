@@ -1,3 +1,4 @@
+import NewsletterPopup from "./NewsletterPopup";
 import { readCart } from "@/lib/cart";
 import { getCustomerSession } from "@/lib/customer-auth";
 import { prisma } from "@/lib/db";
@@ -21,6 +22,7 @@ export default async function StoreHeader() {
 
   return (
     <>
+      <NewsletterPopup />
       <div className="shop-benefit-bar">
         <span>🚚 <b>Afhalen in Zele</b></span>
         <span>🎁 <b>Met zorg samengesteld</b></span>

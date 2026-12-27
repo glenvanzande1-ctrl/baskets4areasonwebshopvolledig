@@ -1,6 +1,7 @@
 import "./globals.css";
 import "./baskets-brand.css";
 import "./newsletter-editor.css";
+import "./newsletter-promo.css";
 import {isTestMode} from "@/lib/environment";
 
 export const metadata = {

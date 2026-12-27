@@ -1,0 +1,17 @@
+.nl-promo-dialog{padding:0;border:0;border-radius:20px;max-width:min(94vw,480px);width:480px;max-height:90dvh;overflow:auto;background:#fff;color:#152221;box-shadow:0 24px 80px #0005}
+.nl-promo-dialog::backdrop{background:rgba(15,23,22,.58)}
+.nl-promo-panel{position:relative;padding:34px 32px 22px;text-align:center;border-top:5px solid #b68b53}
+.nl-promo-close{position:absolute;top:10px;right:12px;border:0;background:transparent;color:#25322f;font-size:30px;line-height:1;width:42px;height:42px;cursor:pointer}
+.nl-promo-offer{font-family:Georgia,serif;font-size:82px;line-height:1;color:#947039;letter-spacing:-6px}
+.nl-promo-offer span{font-size:.55em;letter-spacing:-2px}
+.nl-promo-panel h2{font-family:Georgia,serif;font-weight:400;font-size:32px;margin:12px 0}
+.nl-promo-panel p{font-size:15px;line-height:1.55;margin:9px 0}
+.nl-promo-validity{font-weight:bold;color:#87612c}
+.nl-promo-panel form{margin-top:20px;text-align:left}
+.nl-promo-panel .newsletter-input-row{display:grid;gap:8px;grid-template-columns:1fr}
+.nl-promo-panel .newsletter-input-row input{width:100%;min-height:44px;background:white;color:#142220;border:1px solid #c9c4ba;border-radius:8px;padding:12px}
+.nl-promo-panel .newsletter-input-row button{width:100%;min-height:46px;background:#172522;color:white;border:0;border-radius:8px;font-weight:bold;padding:10px}
+.nl-promo-panel .newsletter-consent{display:flex;align-items:flex-start;gap:9px;color:#394540;font-size:13px;margin:12px 0}
+.nl-promo-panel .newsletter-consent input{width:18px;height:18px;flex-shrink:0;accent-color:#947039}
+.nl-promo-skip{margin-top:10px;border:0;background:transparent;text-decoration:underline;color:#52605e;padding:10px;cursor:pointer}
+@media(max-width:480px){.nl-promo-panel{padding:28px 20px 16px}.nl-promo-offer{font-size:64px}.nl-promo-panel h2{font-size:27px}}

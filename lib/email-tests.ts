@@ -1,4 +1,4 @@
-import {welcomeMail,paidMail,readyMail,giftMail,receiptMail,newsletterConfirmMail,loyaltyConfirmMail,loyaltyPermanentMail,type MailContent} from "./email-templates";
+import {welcomeMail,paidMail,readyMail,giftMail,receiptMail,newsletterPromoMail,loyaltyConfirmMail,loyaltyPermanentMail,type MailContent} from "./email-templates";
 import {newsletterHtml} from "./newsletter-rules";
 import {giftExpiry} from "./gift-card-rules";
 import type {EmailTestType} from "./email-test-types";
@@ -16,7 +16,7 @@ export function exampleMail(type:EmailTestType,now=new Date("2026-12-24T10:00:00
   case "order-shipped":mail=readyMail({...order,fulfillmentMethod:"DELIVERY"});break;
   case "gift":mail=giftMail(2500,"TEST-NIET-GELDIG",giftExpiry(now));break;
   case "welcome":mail=welcomeMail("Testklant");break;
-  case "newsletter-confirm":mail=newsletterConfirmMail(null);break;
+  case "newsletter-confirm":mail=newsletterPromoMail("TEST-NIET-GELDIG",null);break;
   case "newsletter":mail={subject:"Een kleine verrassing van Baskets4areason",html:newsletterHtml({subject:"Een kleine verrassing van Baskets4areason",title:"Ontdek onze geschenkmanden",body:"Verras iemand met een heerlijke geschenkmand. Dit is een fictieve nieuwsbrief om de opmaak te controleren.",imageUrl:"",actionLabel:"",actionUrl:""},null)};break;
   case "loyalty-confirm":mail=loyaltyConfirmMail(null);break;
   case "loyalty-permanent":mail=loyaltyPermanentMail(null);break;

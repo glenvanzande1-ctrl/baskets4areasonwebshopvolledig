@@ -2,6 +2,7 @@ import { Prisma, type PosSumUpAttempt } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { quotePosSale, type PosSaleInput } from "@/lib/pos";
+import {reserveDiscount,settleDiscount} from "@/lib/discounts";
 import { activity } from "@/lib/loyalty";
 import { scheduleWalletSync } from "@/lib/google-wallet";
 import { syncPosSaleToBillit } from "@/lib/billit";
@@ -32,6 +33,7 @@ export async function prepareSumupAttempt(input:PosSaleInput & {requestKey:strin
     if(busy)throw new Error("Er loopt al een SumUp-betaling. Controleer eerst die betaling.");
     const q=await quotePosSale(tx,input);
     if(q.remainingCents<=0||q.remainingCents!==input.expectedDueCents)throw new Error("Het bedrag is intussen gewijzigd of bedraagt nul. Controleer de winkelmand.");
+    await reserveDiscount(tx,q.discount);
     // Reserve all tracked items, gift balance and spent loyalty points before any charge.
     // These are released only after a definitive failed/rejected transaction.
     for(const l of q.lines){
@@ -71,6 +73,7 @@ export async function prepareSumupAttempt(input:PosSaleInput & {requestKey:strin
 
 async function settleReservations(tx:Prisma.TransactionClient,a:PosSumUpAttempt,paid:boolean,saleId?:string){
   const q=quoteOf(a);
+  await settleDiscount(tx,q.discount?.id,paid);
   const reserves=await tx.inventoryReservation.findMany({where:{referenceType:REF,referenceId:a.id,status:"ACTIVE"}});
   const tracked=q.lines.filter(l=>l.trackInventory&&l.variantId&&l.stockId);
   if(reserves.length!==tracked.length||tracked.some(l=>!reserves.some(r=>r.variantId===l.variantId&&r.quantity===l.quantity&&r.locationId===q.locationId)))throw new Error("Voorraadreservering inconsistent. Laat de betaling controleren.");
@@ -116,7 +119,7 @@ async function settleSuccess(id:string,transaction:SumUpTransaction){
     const ids=q.lines.flatMap(l=>l.variantId?[l.variantId]:[]);
     const stillThere=new Set((await tx.productVariant.findMany({where:{id:{in:ids}},select:{id:true}})).map(v=>v.id));
     const sale=await tx.posSale.create({data:{
-      ...(q.businessDetails?{businessDetails:q.businessDetails}:{}),saleNumber:"POS-SU-"+a.id.toUpperCase(),requestKey:a.id,userId:a.userId,locationId:q.locationId,paymentMethod:"CARD",giftPaidCents:q.giftPaidCents,
+      ...(q.businessDetails?{businessDetails:q.businessDetails}:{}),discountCode:q.discount?.code??null,discountTotal:amount(q.discount?.amountCents??0),saleNumber:"POS-SU-"+a.id.toUpperCase(),requestKey:a.id,userId:a.userId,locationId:q.locationId,paymentMethod:"CARD",giftPaidCents:q.giftPaidCents,
       ...(q.loyalty?{loyaltyCardId:q.loyalty.cardId,loyaltyEarnPoints:q.loyalty.earn,loyaltySpendPoints:q.loyalty.spend,loyaltyDiscountCents:q.loyalty.discount}:{}),
       total:amount(q.totalCents),netTotal:amount(q.totalCents-q.taxTotalCents),taxTotal:amount(q.taxTotalCents),note:"SumUp "+transaction.transaction_code,
       items:{create:q.lines.map(l=>({variantId:l.variantId&&stillThere.has(l.variantId)?l.variantId:null,productName:l.productName,variantLabel:l.variantLabel,sku:l.sku,barcode:l.barcode,quantity:l.quantity,unitPrice:amount(l.unitPriceCents),taxPercentage:new Prisma.Decimal(l.taxPercentage.toFixed(2)),netAmount:amount(l.netCents),taxAmount:amount(l.taxCents),lineTotal:amount(l.lineTotalCents)}))}

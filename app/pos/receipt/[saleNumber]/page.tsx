@@ -33,6 +33,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         <div className="receipt-rule" />
         {sale.items.map((item) => <div className="receipt-item" key={item.id}><div><strong>{item.productName}</strong><small>{item.variantLabel}</small><small>{item.quantity} × {euro(item.unitPrice)} · BTW {Number(item.taxPercentage)}%</small></div><strong>{euro(item.lineTotal)}</strong></div>)}
         <div className="receipt-rule" />
+        {Number(sale.discountTotal)>0&&<div className="receipt-meta"><span>Kortingscode (inbegrepen)</span><span>− {euro(sale.discountTotal)}</span></div>}
         {sale.loyaltyDiscountCents>0&&<div className="receipt-meta"><span>Puntenkorting (inbegrepen)</span><span>− {euro(sale.loyaltyDiscountCents/100)}</span></div>}
         <div className="receipt-total"><span>TOTAAL</span><strong>{euro(sale.total)}</strong></div>
         {[...taxes.entries()].sort((a,b)=>a[0]-b[0]).map(([rate, amount]) => <div className="receipt-meta" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}

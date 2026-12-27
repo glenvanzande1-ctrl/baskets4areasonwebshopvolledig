@@ -19,6 +19,8 @@ export const posSaleSchema = z.object({
   loyaltyCode:z.string().max(40).optional(),
   redeemLoyalty:z.boolean().optional(),
   expectedLoyaltyCents:z.number().int().positive().optional(),
+  discountCode:z.string().max(100).optional(),
+  expectedDiscountCents:z.number().int().positive().max(MAX_SALE_CENTS).optional(),
   giftCode:z.string().max(100).optional(),
   expectedGiftCents:z.number().int().nonnegative().optional(),
   cashReceived: z.number().finite().nonnegative().max(MAX_SALE_CENTS / 100).optional().nullable(),

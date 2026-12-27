@@ -5,7 +5,7 @@ export const emailTestTypes=[
  {id:"order-shipped",label:"Bestelling verzonden",description:"Verzendbevestiging voor levering."},
  {id:"gift",label:"Cadeaubon",description:"€ 25,00 met een ongeldige voorbeeldcode."},
  {id:"welcome",label:"Welkom",description:"Bevestiging van een nieuw klantenaccount."},
- {id:"newsletter-confirm",label:"Nieuwsbrief – inschrijving",description:"Bevestigingsverzoek zonder actieve link."},
+ {id:"newsletter-confirm",label:"Nieuwsbrief – welkomstkorting",description:"10% korting met een ongeldige voorbeeldcode."},
  {id:"newsletter",label:"Nieuwsbrief – voorbeeld",description:"Voorbeeld van een gewone nieuwsbrief."},
  {id:"loyalty-confirm",label:"Klantenkaart – bevestiging",description:"Aanvraag van een digitale klantenkaart."},
  {id:"loyalty-permanent",label:"Klantenkaart – bewaren",description:"Mail met de digitale klantenkaart (link uitgeschakeld)."},

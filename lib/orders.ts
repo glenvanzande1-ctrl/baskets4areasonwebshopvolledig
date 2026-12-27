@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { variantLabel } from "@/lib/cart";
 import {isShopVariantVisible} from "@/lib/shop-visibility";
 import type { MolliePayment } from "@/lib/mollie";
-import { validateDiscount } from "@/lib/discounts";
+import { validateDiscount,reserveDiscount,settleDiscount } from "@/lib/discounts";
 import { getStoreSettings, postalCodes } from "@/lib/store-settings";
 import { sendOrderPaidEmail } from "@/lib/email";
 import { syncOrderToBillit } from "@/lib/billit";
@@ -82,6 +82,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
     }
     if(settings.minimumOrderAmount && subtotalCents < cents(settings.minimumOrderAmount)) throw new Error(`Minimum bestelbedrag is € ${Number(settings.minimumOrderAmount).toFixed(2).replace(".",",")}.`);
     const discount = await validateDiscount(options.discountCode, subtotalCents, tx);
+    await reserveDiscount(tx,discount);
     if(options.redeemLoyalty&&(discount||options.giftCode))throw new Error("Combineer een puntenbeloning niet met een kortingscode of cadeaubon.");
     if(options.redeemLoyalty&&!options.loyaltyCardId)throw new Error("Koppel eerst je klantenkaart.");
     let loyalty=null;
@@ -117,7 +118,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
       data: {
         orderNumber: makeOrderNumber(), customerId, cartId, checkoutKey:options.checkoutKey, giftPaidCents:gift?.amount??0, status: "PENDING_PAYMENT", fulfillmentMethod: options.fulfillmentMethod,
         currency: "EUR", ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), subtotal: money(subtotalCents), discountTotal: money(discountCents), shippingTotal: money(shippingCents),
-        netTotal: money(totalCents - taxCents), taxTotal: money(taxCents), total: money(totalCents), discountCode: discount?.code ?? null,
+        netTotal: money(totalCents - taxCents), taxTotal: money(taxCents), total: money(totalCents), discountCode: discount?.code ?? null, discountReservationId:discount?.id??null,
         ...(billing?{businessDetails:billing}:{}), customerEmail: customer.email, customerFirstName: customer.firstName, customerLastName: customer.lastName,
         shippingStreet: options.fulfillmentMethod==="DELIVERY"?options.shipping?.street:null,
         shippingHouseNumber: options.fulfillmentMethod==="DELIVERY"?options.shipping?.houseNumber:null,
@@ -144,7 +145,7 @@ export async function createPendingOrder(customerId: string, cartId: string, opt
       await consumeOrderReservations(order.id,tx);
       await settleGiftOrder(tx,order.id,true);
       if(loyalty)await settleOrderLoyalty(tx,order,true);
-      if(order.discountCode)await tx.discountCode.updateMany({where:{code:order.discountCode},data:{usedCount:{increment:1}}});
+      await settleDiscount(tx,order.discountReservationId,true);
       await tx.cartItem.deleteMany({where:{cartId}});
       return tx.order.update({where:{id:order.id},data:{status:"PAID",paidAt:new Date()},include:{items:true}});
     }
@@ -197,7 +198,8 @@ export async function applyMollieStatus(payment: MolliePayment) {
     if (payment.status === "paid" && local.order.status === "PENDING_PAYMENT") {
       await consumeOrderReservations(local.orderId, tx); await settleGiftOrder(tx,local.orderId,true); if(local.order.loyaltyCardId)await settleOrderLoyalty(tx,local.order,true); becamePaid=true;
       await tx.order.update({ where: { id: local.orderId }, data: { status: "PAID", paidAt: new Date() } });
-      if(local.order.discountCode) await tx.discountCode.updateMany({where:{code:local.order.discountCode},data:{usedCount:{increment:1}}});
+      if(local.order.discountReservationId)await settleDiscount(tx,local.order.discountReservationId,true);
+      else if(local.order.discountCode) await tx.discountCode.updateMany({where:{code:local.order.discountCode},data:{usedCount:{increment:1}}});
       if (local.order.cartId) await tx.cartItem.deleteMany({ where: { cartId: local.order.cartId } });
     } else if (["failed", "canceled", "expired"].includes(payment.status) && local.order.status === "PENDING_PAYMENT") {
       const reservations = await tx.inventoryReservation.findMany({ where: { referenceType: "ORDER", referenceId: local.orderId, status: "ACTIVE" } });
@@ -206,6 +208,7 @@ export async function applyMollieStatus(payment: MolliePayment) {
         await tx.inventoryReservation.update({ where: { id: r.id }, data: { status: payment.status === "expired" ? "EXPIRED" : "RELEASED" } });
       }
       await settleGiftOrder(tx,local.orderId,false);
+      await settleDiscount(tx,local.order.discountReservationId,false);
       if(local.order.loyaltyCardId)await settleOrderLoyalty(tx,local.order,false);
       await tx.order.update({ where: { id: local.orderId }, data: { status: payment.status === "expired" ? "PAYMENT_EXPIRED" : "PAYMENT_FAILED" } });
     }

@@ -6,6 +6,7 @@ import {isTestMode} from "./environment";
 type Amount = number | string | {toString():string};
 export type ReceiptSale = {
   businessDetails?:unknown;
+  discountTotal?:Amount;
   saleNumber:string; createdAt:Date; status:string; paymentMethod:string;
   total:Amount; loyaltyDiscountCents:number; giftPaidCents:number;
   cashReceived:Amount|null; changeDue:Amount|null; loyaltyCardId:string|null;
@@ -68,6 +69,7 @@ function rowsFor(sale:ReceiptSale){
     ]);
   }
   const totals:Row[]=[{text:rule}];
+  if(Number(sale.discountTotal??0)>0)totals.push(...pair("Kortingscode (inbegrepen)","- "+money(sale.discountTotal!)));
   if(sale.loyaltyDiscountCents>0)totals.push(...pair("Puntenkorting (inbegrepen)","- "+money(sale.loyaltyDiscountCents/100)));
   totals.push(...pair("TOTAAL",money(sale.total),true));
   for(const [rate,cents] of [...vat].sort((a,b)=>a[0]-b[0]))totals.push(...pair("BTW "+rate+"%",money(cents/100)));

@@ -12,6 +12,7 @@ Module._load=function(request:string,...args:any[]){
 const {createPendingOrder,applyMollieStatus}=require("../lib/orders") as typeof import("../lib/orders");
 Module._load=originalLoad;
 let voucher:any,order:any,use:any,payment:any,cartDeleted:boolean;
+let coupon={id:"discount",code:"NIEUWS-TEST",type:"PERCENT",value:10,active:true,maxUses:1,usedCount:0,reservedCount:0};
 let category:{active:boolean}|null=null;
 let loyalty={id:"loyalty",customerId:"customer",points:150,verifiedAt:new Date(),active:true};let ledger=new Map<string,any>();
 const patch=(obj:any,data:any)=>{for(const [k,v] of Object.entries(data) as any){if(v&&typeof v==="object"&&"increment" in v)obj[k]+=v.increment;else if(v&&typeof v==="object"&&"decrement" in v)obj[k]-=v.decrement;else obj[k]=v;}return{...obj};};
@@ -30,6 +31,7 @@ const tx:any={
  loyaltyCard:{findUnique:async()=>({...loyalty}),updateMany:async({where,data}:any)=>{if(loyalty.points<where.points.gte)return{count:0};loyalty.points+=data.points.increment;return{count:1}},update:async({data}:any)=>{loyalty.points+=data.points.increment;return {...loyalty}}},
  loyaltySettings:{findUnique:async()=>({enabled:true,pointsPerEuro:1,rewardPoints:100,rewardCents:500})},
  loyaltyActivity:{findUnique:async({where}:any)=>ledger.get(where.key),create:async({data}:any)=>{ledger.set(data.key,data);return data}},
+ discountCode:{findUnique:async()=>({...coupon}),updateMany:async({where,data}:any)=>{if(where.usedCount!==undefined&&(where.usedCount!==coupon.usedCount||where.reservedCount!==coupon.reservedCount))return{count:0};if(where.reservedCount?.gt!==undefined&&coupon.reservedCount<=where.reservedCount.gt)return{count:0};patch(coupon,data);return{count:1}}},
  giftCard:{
   findUnique:async()=>({...voucher}),findUniqueOrThrow:async()=>({...voucher}),
   updateMany:async({where,data}:any)=>{if(where.balanceCents!==voucher.balanceCents||where.reservedCents!==voucher.reservedCents)return{count:0};patch(voucher,data);return{count:1};},
@@ -101,4 +103,18 @@ test("business order persists billing snapshot before payment, separate from del
  await applyMollieStatus({id:"mp",status:"paid",metadata:{orderId:"order"},amount:{currency:"EUR",value:"30.00"}});
  assert.equal(order.businessDetails.companyName,"Test BV");
  assert.equal(order.status,"PAID");
+});
+
+test("newsletter coupon reserves at webshop checkout, releases after cancellation and consumes once after success",async()=>{
+ reset(0);coupon.usedCount=0;coupon.reservedCount=0;
+ const options={fulfillmentMethod:"PICKUP" as const,discountCode:"NIEUWS-TEST"};
+ const result=await createPendingOrder("customer","cart",options);
+ assert.equal(String(result.total),"27");assert.equal(result.discountReservationId,"discount");assert.equal(coupon.reservedCount,1);
+ await assert.rejects(createPendingOrder("customer","cart",options),/gereserveerd/);
+ const remote={id:"mp",metadata:{orderId:"order"},amount:{currency:"EUR",value:"27.00"}};
+ await applyMollieStatus({...remote,status:"canceled"});assert.equal(coupon.reservedCount,0);assert.equal(coupon.usedCount,0);
+ reset(0);await createPendingOrder("customer","cart",options);
+ await applyMollieStatus({...remote,status:"paid"});await applyMollieStatus({...remote,status:"paid"});
+ assert.equal(coupon.reservedCount,0);assert.equal(coupon.usedCount,1);
+ await assert.rejects(createPendingOrder("customer","cart",options),/gebruikt/);
 });

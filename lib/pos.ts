@@ -5,7 +5,8 @@ import { variantLabel } from "@/lib/cart";
 import { syncPosSaleToBillit } from "@/lib/billit";
 import { claimGift, recordGiftUse, refundPosGift } from "@/lib/gift-cards";
 import {activity,prepareLoyalty,returnLoyalty,normalizeCard,validCardCode} from "@/lib/loyalty";
-import {splitDiscount} from "@/lib/loyalty-rules";
+import {validateDiscount,reserveDiscount,settleDiscount} from "@/lib/discounts";
+import {splitDiscount,earnedPoints} from "@/lib/loyalty-rules";
 import {scheduleWalletSync} from "@/lib/google-wallet";
 import { lineAmounts, MAX_MANUAL_CENTS, MAX_QUANTITY, MAX_SALE_CENTS } from "@/lib/pos-amounts";
 
@@ -37,6 +38,8 @@ export type PosSaleInput = {
   paymentMethod: PosPaymentMethod;
   cashReceived?: number | null;
   note?: string | null;
+  discountCode?:string;
+  expectedDiscountCents?:number;
   giftCode?: string;
   expectedGiftCents?: number;
   loyaltyCode?: string;
@@ -121,8 +124,11 @@ export async function quotePosSale(tx: Prisma.TransactionClient, input: PosSaleI
       taxTotalCents += taxCents;
     }
     if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > MAX_SALE_CENTS) throw new Error("Het verkoopbedrag is ongeldig of te hoog.");
+    const discount=await validateDiscount(input.discountCode,totalCents,tx);
+    if(discount&&discount.amountCents>=totalCents)throw new Error("Deze kortingscode kan niet het volledige kassabedrag dekken.");
+    if(discount&&discount.amountCents!==input.expectedDiscountCents)throw new Error("De korting is gewijzigd. Pas de kortingscode opnieuw toe.");
     let loyalty=null;
-    if(input.redeemLoyalty&&input.giftCode)throw new Error("Combineer een puntenbeloning niet met een cadeaubon.");
+    if(input.redeemLoyalty&&(input.giftCode||discount))throw new Error("Combineer een puntenbeloning niet met een cadeaubon.");
     if(input.redeemLoyalty&&!input.loyaltyCode)throw new Error("Scan eerst de klantenkaart.");
     if(input.loyaltyCode){
       const code=normalizeCard(input.loyaltyCode);
@@ -131,15 +137,17 @@ export async function quotePosSale(tx: Prisma.TransactionClient, input: PosSaleI
       if(!card?.active||!card.verifiedAt)throw new Error("Klantenkaart niet actief.");
       loyalty=await prepareLoyalty(tx,card.id,totalCents,!!input.redeemLoyalty,input.expectedLoyaltyCents);
     }
-    if(loyalty?.discount){
-      const discounted=splitDiscount(lines.map(l=>l.lineTotalCents),loyalty.discount);taxTotalCents=0;
+    if(loyalty&&discount)loyalty.earn=earnedPoints(totalCents-discount.amountCents-loyalty.discount,loyalty.rate);
+    const discountCents=(discount?.amountCents??0)+(loyalty?.discount??0);
+    if(discountCents){
+      const discounted=splitDiscount(lines.map(l=>l.lineTotalCents),discountCents);taxTotalCents=0;
       lines.forEach((l,i)=>{l.lineTotalCents=discounted[i];l.taxCents=Math.round(l.lineTotalCents*l.taxPercentage/(100+l.taxPercentage));l.netCents=l.lineTotalCents-l.taxCents;taxTotalCents+=l.taxCents});
-      totalCents-=loyalty.discount;
+      totalCents-=discountCents;
     }
     const gift=await claimGift(tx,input.giftCode,totalCents,input.expectedGiftCents);
     const giftPaidCents=gift?.amount??0;
     const remainingCents=totalCents-giftPaidCents;
-    return { businessDetails:billing,locationId:location.id, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents };
+    return { discount,businessDetails:billing,locationId:location.id, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents };
 }
 
 export async function createPosSale(input: PosSaleInput) {
@@ -148,7 +156,8 @@ export async function createPosSale(input: PosSaleInput) {
     if(previous){if(previous.userId!==input.userId)throw new Error("Ongeldige verkoopaanvraag.");return previous}
   }
   const sale = await prisma.$transaction(async (tx) => {
-    const { locationId, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents,businessDetails:billing }=await quotePosSale(tx,input);
+    const { locationId, lines,totalCents,taxTotalCents,loyalty,gift,giftPaidCents,remainingCents,discount,businessDetails:billing }=await quotePosSale(tx,input);
+    await reserveDiscount(tx,discount);
     const paymentMethod=giftPaidCents>0&&remainingCents===0?"GIFT_CARD":input.paymentMethod;
     if(paymentMethod==="GIFT_CARD"&&(remainingCents!==0||giftPaidCents===0))throw new Error("Kies een geldige betaalmethode.");
     const cashReceivedCents = paymentMethod === "CASH" ? Math.round((input.cashReceived ?? 0) * 100) : null;
@@ -157,7 +166,7 @@ export async function createPosSale(input: PosSaleInput) {
 
     const sale = await tx.posSale.create({
       data: {
-        ...(billing?{businessDetails:billing}:{}), saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId, paymentMethod, giftPaidCents,
+        ...(billing?{businessDetails:billing}:{}), discountCode:discount?.code??null,discountTotal:money(discount?.amountCents??0),saleNumber: makeSaleNumber(), requestKey:input.requestKey, userId: input.userId, locationId, paymentMethod, giftPaidCents,
         ...(loyalty?{loyaltyCardId:loyalty.cardId,loyaltyEarnPoints:loyalty.earn,loyaltySpendPoints:loyalty.spend,loyaltyDiscountCents:loyalty.discount}:{}), netTotal: money(totalCents - taxTotalCents), taxTotal: money(taxTotalCents), total: money(totalCents),
         cashReceived: cashReceivedCents == null ? null : money(cashReceivedCents),
         changeDue: changeDueCents == null ? null : money(changeDueCents), note: input.note?.trim() || null,
@@ -171,6 +180,7 @@ export async function createPosSale(input: PosSaleInput) {
     });
 
     await recordGiftUse(tx,gift,{posSaleId:sale.id});
+    await settleDiscount(tx,discount?.id,true);
     if(loyalty){
       await activity(tx,loyalty.cardId,sale.id+":spend",-loyalty.spend,"REWARD",sale.id,input.userId);
       await activity(tx,loyalty.cardId,sale.id+":earn",loyalty.earn,"POS_EARN",sale.id,input.userId);

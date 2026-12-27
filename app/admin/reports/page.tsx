@@ -26,7 +26,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <div><span>Fysieke winkel</span><strong>{euro(r.summary.posGross)}</strong><small>{n(r.summary.posSaleCount)} kassaverkopen</small></div>
       <div><span>BTW totaal</span><strong>{euro(r.summary.totalTax)}</strong><small>op verkopen in periode</small></div>
       <div><span>Gem. verkoop</span><strong>{euro(r.summary.average)}</strong><small>webshop + kassa</small></div>
-      <div><span>Kortingen</span><strong>{euro(r.summary.discountsTotal)}</strong><small>webshopkortingen</small></div>
+      <div><span>Kortingen</span><strong>{euro(r.summary.discountsTotal)}</strong><small>webshop en kassa</small></div>
     </div>
 
     <div className="report-grid two">

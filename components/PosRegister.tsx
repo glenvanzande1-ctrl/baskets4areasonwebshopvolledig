@@ -67,6 +67,22 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
     finally{loyaltyLookupLock.current=false;setLoyaltyChecking(false);}
   }
   function clearLoyalty(){setLoyalty(null);setLoyaltyCode("");setRedeemLoyalty(false);setCashReceived("");clearBusiness();}
+  const [discountCode,setDiscountCode]=useState("");
+  const [discountQuote,setDiscountQuote]=useState<{code:string;amountCents:number;subtotalCents:number}|null>(null);
+  const [discountChecking,setDiscountChecking]=useState(false);
+  const discountLock=useRef(false);
+  function clearDiscount(){setDiscountCode("");setDiscountQuote(null);setCashReceived("");}
+  async function checkDiscount(){
+    if(!discountCode.trim()||!cart.length||discountLock.current||busy||saleLock.current||pendingRequest.current)return;
+    const subtotalCents=totalCents;
+    discountLock.current=true;setDiscountChecking(true);setError("");setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");
+    try{
+      const r=await fetch("/api/pos/discount",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:discountCode,subtotalCents}),cache:"no-store"});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||"Kortingscode niet geldig.");
+      setDiscountQuote({code:d.code,amountCents:d.amountCents,subtotalCents});
+    }catch(e){setError(e instanceof Error?e.message:"Kortingscode controleren mislukt.");}
+    finally{discountLock.current=false;setDiscountChecking(false);}
+  }
   const [giftCode,setGiftCode]=useState("");
   const [giftBalance,setGiftBalance]=useState<number|null>(null);
   const [giftChecking,setGiftChecking]=useState(false);
@@ -189,20 +205,21 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
   }, [query, busy, quickMode, cameraOpen]);
 
   const totalCents = useMemo(() => cart.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0), [cart]);
-  const loyaltyDiscount=redeemLoyalty&&loyalty&&totalCents>=loyalty.rewardCents&&!giftCode.trim()?loyalty.rewardCents:0;
-  const total = (totalCents-loyaltyDiscount) / 100;
-  const giftPaidCents=Math.min(giftBalance??0,totalCents-loyaltyDiscount);
-  const dueCents=totalCents-loyaltyDiscount-giftPaidCents;
+  const couponDiscount=discountQuote?.subtotalCents===totalCents&&discountQuote.code===discountCode.trim().toUpperCase()?discountQuote.amountCents:0;
+  const loyaltyDiscount=redeemLoyalty&&loyalty&&totalCents>=loyalty.rewardCents&&!giftCode.trim()&&!discountCode.trim()?loyalty.rewardCents:0;
+  const total = (totalCents-loyaltyDiscount-couponDiscount) / 100;
+  const giftPaidCents=Math.min(giftBalance??0,totalCents-loyaltyDiscount-couponDiscount);
+  const dueCents=totalCents-loyaltyDiscount-couponDiscount-giftPaidCents;
   const giftOnly=giftPaidCents>0&&dueCents===0;
   const taxRows = useMemo(() => {
     const map = new Map<number, number>();
-    const values=splitDiscount(cart.map(i=>Math.round(i.price*100)*i.quantity),loyaltyDiscount);
+    const values=splitDiscount(cart.map(i=>Math.round(i.price*100)*i.quantity),loyaltyDiscount+couponDiscount);
     for (const [index,item] of cart.entries()) {
       const taxCents=Math.round(values[index]*item.tax/(100+item.tax));
       map.set(item.tax, (map.get(item.tax) ?? 0) + taxCents);
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([rate, amount]) => [rate, amount / 100] as const);
-  }, [cart,loyaltyDiscount]);
+  }, [cart,loyaltyDiscount,couponDiscount]);
   const cashCents = /^\d+(?:[,.]\d{0,2})?$/.test(cashReceived.trim()) ? Math.round(Number(cashReceived.replace(",", ".")) * 100) : NaN;
   const validCash = Number.isSafeInteger(cashCents) && cashCents >= dueCents && cashCents <= MAX_SALE_CENTS;
   const changeDue = paymentMethod === "CASH" && validCash ? (cashCents - dueCents) / 100 : 0;
@@ -436,7 +453,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
   }
 
   async function completeSale() {
-    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || loyaltyLookupLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
+    if ((sumup&&!sumupReady) || saleLock.current || scanLock.current || loyaltyLookupLock.current || discountLock.current || quickMode || cameraOpen || (!pendingRequest.current && (manualCents || !cart.length || totalCents > MAX_SALE_CENTS || giftChecking || discountChecking || (!!discountCode.trim()&&!couponDiscount) || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))) return;
     if(business&&!pendingRequest.current&&!businessCustomerSchema.safeParse(billing).success){setError("Controleer de bedrijfsgegevens en het BTW-nummer.");return;}
     if(testMode&&!pendingRequest.current&&!giftOnly&&paymentMethod==="CARD"&&testCardResult==="failed"){setError("TEST: kaartbetaling geweigerd. Geen verkoop of voorraadmutatie uitgevoerd.");return;}
     saleLock.current = true;
@@ -452,6 +469,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
             ? { manual: true, ...line.manual, quantity: line.quantity }
             : { variantId: line.id, quantity: line.quantity }),
           paymentMethod:giftOnly?"GIFT_CARD":paymentMethod,
+          discountCode:couponDiscount?discountQuote?.code:undefined,expectedDiscountCents:couponDiscount||undefined,
           loyaltyCode:loyalty?.code,redeemLoyalty:!!loyaltyDiscount,expectedLoyaltyCents:loyaltyDiscount||undefined,
           giftCode:giftPaidCents>0?giftCode:undefined,expectedGiftCents:giftPaidCents>0?giftPaidCents:undefined,
           cashReceived: !giftOnly&&paymentMethod === "CASH" ? cashValue : null,
@@ -467,7 +485,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
           if(r.ok){applySumupResult(d);return;}
           if(r.status===400){
             saveSumupKey(null);pendingRequest.current=null;saleRequestKey.current=null;setSumupReady(true);setBusy(false);saleLock.current=false;
-            setError(d.error||"Controleer de verkoopgegevens.");return;
+            if(discountCode.trim())setDiscountQuote(null);setError(d.error||"Controleer de verkoopgegevens.");return;
           }
           setError(d.error||"SumUp betaling niet bevestigd. Controleer opnieuw.");
         }catch{setError("Betaalstatus onzeker. Controleer dezelfde betaling; betaal niet opnieuw.");}
@@ -476,9 +494,9 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
       }
       const response=await fetch("/api/pos/sales",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingRequest.current)});
       const data = await response.json();
-      if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;}throw new Error(data.error || "Verkoop opslaan mislukt.");}
+      if (!response.ok){if(response.status===400){pendingRequest.current=null;saleRequestKey.current=null;if(discountCode.trim())setDiscountQuote(null);}throw new Error(data.error || "Verkoop opslaan mislukt.");}
       setCart([]);
-      setCashReceived("");clearGift();clearLoyalty();
+      setCashReceived("");clearGift();clearLoyalty();clearDiscount();
       window.location.href = `/pos/receipt/${encodeURIComponent(data.saleNumber)}?ticket=1`;
     } catch (e) {
       setError(pendingRequest.current?"Verkoopstatus onzeker. Klik opnieuw op dezelfde verkoop afronden, ook als je winkelmand gewijzigd is.":e instanceof Error ? e.message : "Verkoop opslaan mislukt.");
@@ -536,9 +554,9 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
               <button className="text-btn danger" type="button" disabled={busy} onClick={() => setCart((c) => c.filter((x) => x.id !== line.id))}>Verwijder</button>
             </div>
           ))}
-          <button className="pos-reset-sale" type="button" disabled={(!cart.length&&!loyaltyCode&&!business) || busy || loyaltyChecking || cameraOpen} onClick={() => {
+          <button className="pos-reset-sale" type="button" disabled={(!cart.length&&!loyaltyCode&&!business&&!discountCode) || busy || discountChecking || loyaltyChecking || cameraOpen} onClick={() => {
             if (!window.confirm("Alle artikelen uit deze verkoop verwijderen?")) return;
-            if(pendingRequest.current||loyaltyLookupLock.current){setError("Controleer eerst de vorige handeling.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); setManualAmount(""); setManualName(""); focusScanner();
+            if(pendingRequest.current||loyaltyLookupLock.current){setError("Controleer eerst de vorige handeling.");return;} setCart([]); setError(""); clearGift(); clearLoyalty(); clearDiscount(); setManualAmount(""); setManualName(""); focusScanner();
           }}>Winkelmand wissen</button>
         </div>
       </section>
@@ -588,7 +606,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
               <Camera size={19} aria-hidden="true"/> Scan klantenkaart
             </button>
             {loyaltyChecking&&<p role="status">Klantenkaart controleren…</p>}
-            {loyalty&&<><p role="status"><strong>{loyalty.name}</strong> · {loyalty.points} punten</p><p>Deze verkoop: +{earnedPoints(totalCents-loyaltyDiscount,loyalty.pointsPerEuro)} punten</p><label className="loyalty-check"><input type="checkbox" checked={redeemLoyalty} disabled={busy||!!pendingRequest.current||loyalty.points<loyalty.rewardPoints||totalCents<loyalty.rewardCents||!!giftCode.trim()} onChange={e=>{setRedeemLoyalty(e.target.checked);setCashReceived("")}}/> {loyalty.rewardPoints} punten inwisselen voor {euro(loyalty.rewardCents/100)}</label>{redeemLoyalty&&!loyaltyDiscount&&<p className="error">De beloning kan niet op deze mand worden toegepast.</p>}</>}
+            {loyalty&&<><p role="status"><strong>{loyalty.name}</strong> · {loyalty.points} punten</p><p>Deze verkoop: +{earnedPoints(totalCents-loyaltyDiscount-couponDiscount,loyalty.pointsPerEuro)} punten</p><label className="loyalty-check"><input type="checkbox" checked={redeemLoyalty} disabled={busy||!!pendingRequest.current||loyalty.points<loyalty.rewardPoints||totalCents<loyalty.rewardCents||!!giftCode.trim()||!!discountCode.trim()} onChange={e=>{setRedeemLoyalty(e.target.checked);setCashReceived("")}}/> {loyalty.rewardPoints} punten inwisselen voor {euro(loyalty.rewardCents/100)}</label>{redeemLoyalty&&!loyaltyDiscount&&<p className="error">De beloning kan niet op deze mand worden toegepast.</p>}</>}
             {loyaltyCode&&<button type="button" className="text-btn" onClick={clearLoyalty} disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current}>Kaart verwijderen</button>}
           </div>
           <div className="loyalty-pos">
@@ -598,6 +616,14 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
               <BusinessCustomerFields value={billing} onChange={value=>setBusinessPayment({business:true,billing:value,fromCard:false})} disabled={busy||loyaltyChecking||cameraOpen||!!pendingRequest.current||(sumup&&!sumupReady)}/>
             </>}
           </div>
+          <div className="loyalty-pos">
+            <label htmlFor="pos-discount-code">Kortingscode</label>
+            <div className="gift-code-row"><input id="pos-discount-code" className="input" placeholder="NIEUWS-…" value={discountCode} maxLength={100} disabled={busy||discountChecking||!!pendingRequest.current} onChange={e=>{setDiscountCode(e.target.value.toUpperCase());setDiscountQuote(null);setRedeemLoyalty(false);setCashReceived("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void checkDiscount();}}}/><button type="button" className="btn secondary" disabled={busy||discountChecking||!!pendingRequest.current||!cart.length||!discountCode.trim()} onClick={()=>void checkDiscount()}>{discountChecking?"Controleren…":"Toepassen"}</button></div>
+            {discountQuote&&couponDiscount>0&&<p role="status">Kortingscode toegepast.</p>}
+            {discountCode.trim()&&!couponDiscount&&!discountChecking&&<p className="muted small">Pas de code toe voor deze winkelmand. Bij een gewijzigd totaal opnieuw toepassen.</p>}
+            {discountCode&&<button type="button" className="text-btn" disabled={busy||discountChecking||!!pendingRequest.current} onClick={clearDiscount}>Kortingscode verwijderen</button>}
+          </div>
+          {couponDiscount>0&&<div className="pos-tax"><span>Kortingscode</span><strong>− {euro(couponDiscount/100)}</strong></div>}
           {loyaltyDiscount>0&&<div className="pos-tax"><span>Puntenkorting</span><strong>− {euro(loyaltyDiscount/100)}</strong></div>}
           <div className="pos-total"><span>Totaal</span><strong>{euro(total)}</strong></div>
           {taxRows.map(([rate, amount]) => <div className="pos-tax" key={rate}><span>BTW {rate}%</span><span>{euro(amount)}</span></div>)}
@@ -626,7 +652,7 @@ export default function PosRegister({ taxRates, sumup = false, testMode=false }:
             {!sumupAttempt&&pendingRequest.current&&<button type="button" className="btn secondary" disabled={sumupChecking||sumupStarting.current} onClick={()=>void retrySumupStart()}>Dezelfde aanvraag opnieuw controleren</button>}
           </div>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn pos-complete" type="button" disabled={busy || (sumup&&!sumupReady) || searching || cameraOpen || (!pendingRequest.current&&(giftChecking || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
+          <button className="btn pos-complete" type="button" disabled={busy || (sumup&&!sumupReady) || searching || cameraOpen || (!pendingRequest.current&&(giftChecking || discountChecking || (!!discountCode.trim()&&!couponDiscount) || loyaltyChecking || (!!loyaltyCode.trim()&&!loyalty) || (redeemLoyalty&&!loyaltyDiscount) || !!manualCents || !cart.length || totalCents > MAX_SALE_CENTS || (!!giftCode.trim() && (giftBalance===null||giftPaidCents<=0)) || (!giftOnly&&paymentMethod === "CASH" && !validCash)))} onClick={completeSale}>
             {busy ? "Bezig…" : pendingRequest.current?"Zelfde verkoop opnieuw controleren":`${sumup&&!giftOnly&&paymentMethod==="CARD"?"Betaal met SumUp":"Verkoop afronden"} · ${euro(dueCents/100)}`}
           </button>
         </div>
