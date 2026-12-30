@@ -8,7 +8,7 @@ import BarcodeField from "@/components/BarcodeField";
 type TaxRate = { id: string; name: string; percentage: string };
 type Category = { id: string; name: string };
 type Variant = { id?: string; sku: string; barcode: string; color: string; size: string; weightGrams: string; price: string; taxRateId: string; active: boolean; trackInventory: boolean };
-type ProductImage = { id: string; url: string; altText: string | null; sortOrder: number };
+import { usePhotoReview, uploadPhoto, type Photo as ProductImage } from "./ProductPhotoReview";
 type ProductInitial = { id: string; name: string; description: string | null; categoryId: string | null; active: boolean; images: ProductImage[]; variants: Variant[] };
 type DraftImage = { id: string; file: File; previewUrl: string };
 
@@ -108,6 +108,8 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
   const emptyVariant = (): Variant => ({ sku: "", barcode: "", color: "", size: "", weightGrams: "", price: "", taxRateId: taxRates[0]?.id ?? "", active: true, trackInventory: false });
   const [variants, setVariants] = useState<Variant[]>(initial?.variants?.length ? initial.variants : [emptyVariant()]);
   const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
+  const [autoWhite,setAutoWhite]=useState(true);
+  const review=usePhotoReview();
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
@@ -165,18 +167,6 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
     setDraftImages(current => [current[index], ...current.filter((_, i) => i !== index)]);
   }
 
-  async function uploadDraftImages(productId: string) {
-    for (let i = 0; i < draftImages.length; i++) {
-      setProgress(`Foto ${i + 1} van ${draftImages.length} voorbereiden en uploaden...`);
-      const optimized = await normalizeForUpload(draftImages[i].file);
-      const body = new FormData();
-      body.append("file", optimized);
-      const response = await fetch(`/api/admin/products/${productId}/images`, { method: "POST", body });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? `Foto ${i + 1} kon niet worden geüpload.`);
-    }
-  }
-
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
@@ -192,6 +182,17 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
       variants,
     };
 
+    const prepared: { original: File; edited: File|null }[] = [];
+    if (!initial) {
+      try {
+        for (const draft of draftImages) {
+          const original=await normalizeForUpload(draft.file);
+          const edited=autoWhite?await review.ask(original,draft.file.name):null;
+          if(edited==="stop"){setLoading(false);setProgress("");return;}
+          prepared.push({original,edited});
+        }
+      } catch(e){setError(e instanceof Error?e.message:"Foto voorbereiden mislukt.");setLoading(false);setProgress("");return;}
+    }
     const url = initial ? `/api/admin/products/${initial.id}` : "/api/admin/products";
     const response = await fetch(url, {
       method: initial ? "PUT" : "POST",
@@ -209,7 +210,10 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
 
     if (!initial && draftImages.length) {
       try {
-        await uploadDraftImages(data.id);
+        for (let i=0;i<prepared.length;i++){
+          setProgress(`Foto ${i+1} van ${prepared.length} uploaden…`);
+          await uploadPhoto(data.id,prepared[i].original,prepared[i].edited);
+        }
       } catch (uploadError: any) {
         // Het product bestaat al. Stuur daarom naar de bewerkpagina in plaats van
         // opnieuw aanmaken mogelijk te maken, zodat er geen duplicaat ontstaat.
@@ -238,6 +242,7 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
   }
 
   return <form onSubmit={submit} className="form-stack">
+    {review.dialog}
     <div className="form-grid">
       <label>Productnaam<input className="input" name="name" required defaultValue={initial?.name ?? ""} /></label>
       <label>Categorie<select className="input" name="categoryId" defaultValue={initial?.categoryId ?? ""}><option value="">Geen categorie</option>{categories.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
@@ -250,6 +255,7 @@ export default function ProductForm({ taxRates, categories, initial }: { taxRate
       <ProductImageManager productId={initial.id} initialImages={initial.images} />
     ) : (
       <section className="image-manager">
+        <label className="check"><input type="checkbox" checked={autoWhite} disabled={loading} onChange={e=>setAutoWhite(e.target.checked)}/> Automatisch witte achtergrond bij opslaan</label>
         <div className="section-title">
           <div>
             <h2>Productfoto&apos;s</h2>

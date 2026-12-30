@@ -17,7 +17,11 @@
     "test:pos": "node --import tsx --test scripts/pos-amounts.test.ts scripts/pos-sale.test.ts",
     "test:gift": "node --import tsx --test scripts/gift-cards.test.ts scripts/gift-payment.test.ts scripts/gift-order.test.ts",
     "test:newsletter": "node --import tsx --test scripts/newsletter.test.ts scripts/newsletter-signup.test.ts",
-    "test:loyalty": "node --import tsx --test scripts/loyalty.test.ts"
+    "test:loyalty": "node --import tsx --test scripts/loyalty.test.ts",
+    "testenv:check": "node --import tsx scripts/test-environment.ts check",
+    "testenv:setup": "node --import tsx scripts/test-environment.ts setup",
+    "setup:photo-ai": "node scripts/setup-product-photo-ai.mjs",
+    "prebuild": "npm run setup:photo-ai"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
@@ -39,7 +43,8 @@
     "@types/react-dom": "19.2.2",
     "prisma": "6.19.0",
     "tsx": "4.20.6",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "esbuild": "0.25.12"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

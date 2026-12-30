@@ -21,7 +21,7 @@ export default async function QuickProductsPage() {
   ]);
   const data: QuickProduct[] = products.map(p => ({
     id: p.id, name: p.name, description: p.description ?? "", active: p.active, categoryId: p.categoryId, categoryName: p.category?.name ?? "",categoryActive:p.category?.active??true,
-    slug: p.slug, images: p.images.map(({ id, url, sortOrder, altText }) => ({ id, url, sortOrder, altText })),
+    slug: p.slug, images: p.images.map(({ id, url, sortOrder, altText, originalUrl }) => ({ id, url, sortOrder, altText, originalUrl })),
     variants: p.variants.map(v => ({
       id: v.id, sku: v.sku, barcode: v.barcode ?? "", name: [v.color, v.size, v.weightGrams ? `${v.weightGrams} g` : ""].filter(Boolean).join(" · ") || "Standaard",
       price: v.price.toFixed(2), taxRateId: v.taxRateId, taxName: `${v.taxRate.name} (${v.taxRate.percentage}%)`, active: v.active, trackInventory: v.trackInventory,

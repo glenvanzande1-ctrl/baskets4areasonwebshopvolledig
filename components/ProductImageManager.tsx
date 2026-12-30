@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-type ProductImage = { id: string; url: string; altText: string | null; sortOrder: number };
+import { usePhotoReview, SavedOriginalError, uploadPhoto, applyPhoto, restorePhoto, readPhoto, type Photo as ProductImage } from "./ProductPhotoReview";
 
 async function canvasToWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
@@ -100,6 +100,8 @@ export default function ProductImageManager({ productId, initialImages, compact 
   function operationBusy(value: boolean) { setBusy(value); onBusyChange?.(value); }
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const [autoWhite,setAutoWhite]=useState(true);
+  const review=usePhotoReview();
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
@@ -107,16 +109,38 @@ export default function ProductImageManager({ productId, initialImages, compact 
     try {
       for (const original of Array.from(files)) {
         const optimized = await normalizeForUpload(original);
-        const form = new FormData(); form.append("file", optimized);
-        const res = await fetch(`/api/admin/products/${productId}/images`, { method: "POST", body: form });
-        const data = await res.json().catch(()=>({}));
-        if (!res.ok) throw new Error(data.error || "Upload mislukt.");
-        setImages(prev => [...prev, data.image]);
+        const edited=autoWhite?await review.ask(optimized,original.name):null;
+        if(edited==="stop")break;
+        const photo=await uploadPhoto(productId,optimized,edited);
+        setImages(prev => [...prev, photo]);
         onChange?.();
       }
       if (inputRef.current) inputRef.current.value = "";
-    } catch (e:any) { setError(e.message || "Upload mislukt."); }
+    } catch (e) { if(e instanceof SavedOriginalError){setImages(prev=>[...prev,e.photo]);onChange?.();} setError(e instanceof Error?e.message:"Upload mislukt."); }
     finally { if (inputRef.current) inputRef.current.value = ""; operationBusy(false); }
+  }
+
+  async function editBackground(list: ProductImage[]) {
+    operationBusy(true);setError("");
+    try {
+      for(const img of list){
+        const original=await readPhoto(img);
+        const edited=await review.ask(original,img.altText||"Productfoto");
+        if(edited==="stop")break;
+        if(!edited)continue;
+        const updated=await applyPhoto(productId,img,edited);
+        setImages(prev=>prev.map(p=>p.id===updated.id?updated:p));
+        onChange?.();
+      }
+    } catch(e){setError(e instanceof Error?e.message:"Foto bewerken mislukt.");}
+    finally{operationBusy(false);}
+  }
+  async function restore(img:ProductImage){
+    if(!confirm("De originele foto terugzetten?"))return;
+    operationBusy(true);setError("");
+    try{const updated=await restorePhoto(productId,img);setImages(prev=>prev.map(p=>p.id===updated.id?updated:p));onChange?.();}
+    catch(e){setError(e instanceof Error?e.message:"Herstellen mislukt.");}
+    finally{operationBusy(false);}
   }
 
   async function saveOrder(next: ProductImage[]) {
@@ -162,12 +186,17 @@ export default function ProductImageManager({ productId, initialImages, compact 
       <div className="qp-photo-buttons">{compact && <label className={`btn secondary ${busy?"disabled":""}`}>Maak foto<input className="visually-hidden" type="file" accept="image/*" capture="environment" disabled={busy} onChange={e=>{upload(e.target.files);e.target.value="";}}/></label>}<label className={`btn ${busy?"disabled":""}`}>+ Foto uploaden<input ref={inputRef} className="visually-hidden" type="file" accept="image/*" multiple disabled={busy} onChange={e=>upload(e.target.files)}/></label></div>
     </div>
     {!compact && <p className="muted small">JPG, PNG, WebP of AVIF. Foto’s van een smartphone worden vóór de upload automatisch extra gecomprimeerd. Grote foto&apos;s worden vóór de upload automatisch verkleind en geoptimaliseerd.</p>}
+    <label className="qp-check"><input type="checkbox" checked={autoWhite} disabled={busy} onChange={e=>setAutoWhite(e.target.checked)}/> Automatisch witte achtergrond bij upload</label>
+    {images.some(i=>!i.originalUrl)&&<button type="button" className="btn secondary" disabled={busy} onClick={()=>editBackground(images.filter(i=>!i.originalUrl))}>Alle onbewerkte foto’s wit maken</button>}
+    {review.dialog}
     {error&&<p className="error">{error}</p>}
     {images.length===0 ? <div className="empty-state">Nog geen foto&apos;s. De eerste upload wordt automatisch de hoofdfoto.</div> : <div className="image-admin-grid">{images.map((img,index)=><article className="image-admin-card" key={img.id}>
       <div className="image-square"><img src={img.url} alt={img.altText||"Productfoto"}/>{index===0&&<span className="primary-label">★ Hoofdfoto</span>}</div>
       <div className="image-admin-actions">
         {index!==0&&<button type="button" className="text-btn" disabled={busy} onClick={()=>makePrimary(index)}>Hoofdfoto maken</button>}
         <div><button type="button" className="mini-btn" disabled={busy||index===0} onClick={()=>move(index,-1)}>←</button><button type="button" className="mini-btn" disabled={busy||index===images.length-1} onClick={()=>move(index,1)}>→</button></div>
+        <button type="button" className="text-btn" disabled={busy} onClick={()=>editBackground([img])}>{img.originalUrl?"Opnieuw wit maken":"Witte achtergrond"}</button>
+        {img.originalUrl&&<button type="button" className="text-btn" disabled={busy} onClick={()=>restore(img)}>Origineel herstellen</button>}
         <button type="button" className="text-btn danger" disabled={busy} onClick={()=>remove(img.id)}>Verwijderen</button>
       </div>
     </article>)}</div>}

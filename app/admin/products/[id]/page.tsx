@@ -46,6 +46,7 @@ export default async function EditProductPage({
     images: product.images.map((i) => ({
       id: i.id,
       url: i.url,
+      originalUrl: i.originalUrl,
       altText: i.altText,
       sortOrder: i.sortOrder,
     })),

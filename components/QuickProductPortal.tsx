@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import ProductImageManager, { normalizeForUpload } from "@/components/ProductImageManager";
 import BarcodeField from "@/components/BarcodeField";
 
-type ImageItem = { id: string; url: string; altText: string | null; sortOrder: number };
+import { usePhotoReview, uploadPhoto, readPhoto, applyPhoto, type Photo as ImageItem } from "./ProductPhotoReview";
 type Variant = { id: string; sku: string; barcode: string; name: string; price: string; taxRateId: string; taxName: string; active: boolean; trackInventory: boolean; onHand: number; reserved: number; minStock: number };
 export type QuickProduct = { id: string; name: string; description: string; active: boolean; categoryId: string | null; categoryName: string; categoryActive?:boolean; slug: string; images: ImageItem[]; variants: Variant[] };
 type Category = { id: string; name: string };
@@ -54,6 +54,8 @@ function VariantFields({ taxRates, variant }: { taxRates: Tax[]; variant?: Varia
 }
 function CreateForm({ categories, taxRates, location, onDone, onBusy }: { categories: Category[]; taxRates: Tax[]; location: Location; onDone: (id: string, message: string, open: boolean) => void; onBusy: (busy: boolean) => void }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [autoWhite,setAutoWhite]=useState(true);
+  const review=usePhotoReview();
   const urls = useRef(new Set<string>());
   const [track, setTrack] = useState(!!location);
   const [busy, setBusy] = useState(false);
@@ -80,10 +82,13 @@ function CreateForm({ categories, taxRates, location, onDone, onBusy }: { catego
     let createdId = "";
     try {
       // Optimaliseer eerst: een onleesbare foto mag geen half product aanmaken.
-      const images: File[] = [];
+      const images: { original: File; edited: File|null }[] = [];
       for (let i=0;i<drafts.length;i++) {
         setProgress(`Foto ${i+1} van ${drafts.length} voorbereiden…`);
-        images.push(await normalizeForUpload(drafts[i].file));
+        const original=await normalizeForUpload(drafts[i].file);
+        const edited=autoWhite?await review.ask(original,drafts[i].file.name):null;
+        if(edited==="stop")return;
+        images.push({original,edited});
       }
       requestId.current ||= crypto.randomUUID();
       setProgress("Product en voorraad opslaan…");
@@ -96,10 +101,7 @@ function CreateForm({ categories, taxRates, location, onDone, onBusy }: { catego
       createdId = data.id;
       for (let i=0;i<images.length;i++) {
         setProgress(`Foto ${i+1} van ${images.length} uploaden…`);
-        const fd = new FormData(); fd.append("file",images[i]);
-        const res = await fetch(`/api/admin/products/${createdId}/images`,{method:"POST",body:fd});
-        const data = await res.json().catch(()=>({}));
-        if (!res.ok) throw new Error(data.error || "Foto uploaden mislukt.");
+        await uploadPhoto(createdId,images[i].original,images[i].edited);
       }
       if (active && images.length>0) await jsonRequest(`/api/admin/quick-products/${createdId}`,"PATCH",{active:true});
       onDone(createdId,"Product opgeslagen"+(active ? " en online gezet." : " als verborgen product."),false);
@@ -116,6 +118,7 @@ function CreateForm({ categories, taxRates, location, onDone, onBusy }: { catego
         <strong>Productfoto’s</strong><span>Maak een foto of kies foto's uit je galerij.</span>
         <div className="qp-photo-buttons"><label className="btn">Maak foto<input className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={e=>{add(e.target.files);e.target.value="";}}/></label><label className="btn secondary">Kies foto’s<input className="visually-hidden" type="file" accept="image/*" multiple onChange={e=>{add(e.target.files);e.target.value="";}}/></label></div>
       </div>
+      <label className="qp-check"><input type="checkbox" checked={autoWhite} onChange={e=>setAutoWhite(e.target.checked)}/> Automatisch witte achtergrond bij opslaan</label>
       {drafts.length>0 && <div className="qp-draft-grid">{drafts.map((d,i)=><div className="qp-draft" key={d.id}><img src={d.url} alt={d.file.name}/>{i===0 ? <small>Hoofdfoto</small> : <button type="button" className="text-btn" onClick={()=>setDrafts(prev=>[d,...prev.filter(x=>x.id!==d.id)])}>Hoofdfoto maken</button>}<button type="button" className="text-btn danger" onClick={()=>remove(d)}>Verwijder</button></div>)}</div>}
       <ProductFields categories={categories}/>
       <VariantFields taxRates={taxRates}/>
@@ -126,6 +129,7 @@ function CreateForm({ categories, taxRates, location, onDone, onBusy }: { catego
       </div>
       <label className="qp-check"><input type="checkbox" name="active" defaultChecked/> Zichtbaar in webshop en kassa</label>
     </fieldset>
+    {review.dialog}
     {error && <p className="error" role="alert">{error}</p>}
     {progress && <p role="status" className="qp-progress">{progress}</p>}
     <button className="btn qp-save" disabled={busy || !taxRates.length}>{busy ? "Bezig met opslaan…" : "Product opslaan"}</button>
@@ -243,6 +247,20 @@ export default function QuickProductPortal({ products, categories, taxRates, loc
   const selected=currentProducts.find(p=>p.id===panel);
   const panelRef=useRef<HTMLElement>(null);
   const [creating,setCreating]=useState(false);
+  const bulkReview=usePhotoReview();
+  async function bulkPhotos(){
+    if(creating)return;
+    const queue=currentProducts.flatMap(p=>p.images.filter(i=>!i.originalUrl).map(i=>({p,i})));
+    if(!queue.length){refresh("Geen onbewerkte foto’s gevonden.");return;}
+    setCreating(true);let count=0;
+    try{for(const {p,i} of queue){
+      const edited=await bulkReview.ask(await readPhoto(i),p.name);
+      if(edited==="stop")break;if(!edited)continue;
+      await applyPhoto(p.id,i,edited);count++;
+    } refresh(count+" foto’s bijgewerkt.");}
+    catch(e){setNoticeWarning(true);setNotice(count+" foto’s bijgewerkt. "+(e instanceof Error?e.message:"Bewerking gestopt."));router.refresh();}
+    finally{setCreating(false);}
+  }
   useEffect(()=>{if(!creating)return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);},[creating]);
   function open(id: string) { if(creating)return; setPanel(id);setNotice("");requestAnimationFrame(()=>panelRef.current?.scrollIntoView({behavior:"smooth",block:"start"})); }
   function refresh(message: string) { setNoticeWarning(false);setNotice(message); router.refresh(); }
@@ -254,7 +272,8 @@ export default function QuickProductPortal({ products, categories, taxRates, loc
   ));
   return <main className="qp-shell">
     <header className="qp-header"><div><a className="qp-back" href="/admin">← Beheer</a><h1>Snel productbeheer</h1><p>Producten, foto’s en voorraad op één plek.</p></div><a className="qp-full" href="/admin/products">Uitgebreid beheer ↗</a></header>
-    <div className="qp-toolbar"><button className="btn qp-new" type="button" disabled={creating} onClick={()=>open("new")}>+ Nieuw product</button><a href="/admin/categories" className="btn secondary">Categorieën</a><a href="/admin/inventory" className="btn secondary">Voorraadhistoriek</a></div>
+    <div className="qp-toolbar"><button className="btn qp-new" type="button" disabled={creating} onClick={()=>open("new")}>+ Nieuw product</button><button className="btn secondary" type="button" disabled={creating} onClick={bulkPhotos}>Alle productfoto’s wit maken</button><a href="/admin/categories" className="btn secondary">Categorieën</a><a href="/admin/inventory" className="btn secondary">Voorraadhistoriek</a></div>
+    {bulkReview.dialog}
     {notice&&<p className={noticeWarning?"qp-notice qp-notice-warning":"qp-notice"} role="status">{notice}</p>}
     {panel&&<section className="qp-panel" ref={panelRef}><div className="qp-panel-head"><h2>{panel==="new"?"Nieuw product":selected?.name??"Product laden…"}</h2><button className="btn secondary" type="button" disabled={creating} onClick={()=>setPanel(null)}>Sluiten</button></div>
       {panel==="new" ? <CreateForm key="new" categories={categories} taxRates={taxRates} location={location} onDone={done} onBusy={setCreating}/> : selected ? <EditForm key={selected.id} product={selected} categories={categories} taxRates={taxRates} onSaved={refresh} onDeleted={deleted} onBusy={setCreating}/> : <p>Productgegevens ophalen…</p>}

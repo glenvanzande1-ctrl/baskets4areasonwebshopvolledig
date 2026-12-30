@@ -1,0 +1,2 @@
+ALTER TABLE "ProductImage" ADD COLUMN IF NOT EXISTS "originalUrl" TEXT,
+ADD COLUMN IF NOT EXISTS "originalStoragePath" TEXT;

@@ -269,6 +269,8 @@ model ProductImage {
   productId   String
   url         String
   storagePath String?
+  originalUrl String?
+  originalStoragePath String?
   altText     String?
   width       Int?
   height      Int?
