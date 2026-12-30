@@ -9,7 +9,7 @@ export async function hasPendingSumupVariants(tx: Prisma.TransactionClient, ids:
 export async function deleteProductRecord(tx: Prisma.TransactionClient, id: string, userId: string) {
   const product = await tx.product.findUnique({
     where: { id },
-    select: { name: true, slug: true, images: { select: { storagePath: true, originalStoragePath: true } }, variants:{select:{id:true}} },
+    select: { name: true, slug: true, images: { select: { storagePath: true } }, variants:{select:{id:true}} },
   });
   if (!product) throw new Error("NOT_FOUND");
   // Even an unlimited article can be part of an unpaid/unfulfilled order.
@@ -26,12 +26,12 @@ export async function deleteProductRecord(tx: Prisma.TransactionClient, id: stri
 
   // ProductImage.storagePath records owned files; never delete externally linked images
   // or a stored file still associated with a different product.
-  const candidates = [...new Set(product.images.flatMap(image => [image.storagePath, image.originalStoragePath].filter((path): path is string => !!path)))];
+  const candidates = [...new Set(product.images.flatMap(image => image.storagePath ? [image.storagePath] : []))];
   const shared = candidates.length ? await tx.productImage.findMany({
-    where: { productId:{ not:id }, OR:[{ storagePath:{ in:candidates } }, { originalStoragePath:{ in:candidates } }] },
-    select:{ storagePath:true, originalStoragePath:true },
+    where: { productId:{ not:id }, storagePath:{ in:candidates } },
+    select:{ storagePath:true },
   }) : [];
-  const sharedPaths = new Set(shared.flatMap(image=>[image.storagePath,image.originalStoragePath]));
+  const sharedPaths = new Set(shared.map(image=>image.storagePath));
   const paths = candidates.filter(path=>!sharedPaths.has(path));
 
   // DB cascades remove variants, inventory, movements, cart items and photos.
